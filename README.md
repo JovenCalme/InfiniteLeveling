@@ -1,44 +1,69 @@
 # InfiniteLeveling
 
-**魔兽世界无限服 · 1–60 级刷怪升级助手**
+魔兽世界无限服 1–60 级刷怪升级助手 · A level 1–60 grinding guide for WoW Forever
 
-**A level 1–60 grinding guide for World of Warcraft Forever**
+**[下载插件 / Download v4.52.13 ZIP][package]** · [最新版本与更新说明 / Latest release notes][latest]
 
-[中文简介](#中文简介) · [English](#english) · [常用命令 / Commands](#commands)
+原作者 / Original author　[**fuhesong**](https://bbs.nga.cn/nuke.php?func=ucp&uid=555067) · [NGA 原帖 / Original NGA thread](https://bbs.nga.cn/read.php?tid=47977944)
+
+[中文简介](#中文简介) · [English](#english) · [实机截图 / Screenshots](#screenshots) · [常用命令 / Commands](#commands)
+
+<p align="center">
+  <a href="docs/screenshots/leveling-hud.png"><img src="docs/screenshots/leveling-hud.png" width="502" alt="升级追踪面板，显示经验进度、剩余击杀数和世界增益倒计时 / Leveling HUD with XP progress, kills remaining, and world buff timers"></a>
+</p>
 
 ## 中文简介
 
-InfiniteLeveling 帮你决定下一站去哪刷、打哪种怪，以及还要打多久才能升级。它会根据最近的击杀经验和耗时更新预测，把剩余击杀数、预计用时和经验进度放在同一个追踪面板里。
+InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀记录估算还要打多少只、多久能升级。适用于魔兽世界无限服，游戏内界面为简体中文。
 
-- **选路线**　按阵营匹配「5天满级」路线。动态推荐会参考怪物等级、击杀效率和赶路时间，样本不足时仍可沿用预设路线。
-- **找营地**　在世界地图上比较营地的等级、坐标、刷点和剥皮要求。点击营地即可查看方向指引，角色移动和战斗由你操作。
-- **看进度**　追踪每小时经验、上一只怪的击杀耗时和双倍经验。主城祝福与屠龙者的咆哮显示剩余时间，未获得时图标为灰色。
-- **回顾升级**　按等级查看击杀和用时记录。进入副本后，野外追踪与导航会自动暂停。
+- **选路线**　按阵营匹配「5天满级」预设路线。动态推荐会结合怪物等级、击杀效率和赶路时间选择目标，升级后会重新评估并更新已开启的导航。
+- **找营地**　在世界地图上按难度比较区域，查看营地的代表怪物、坐标、刷点和剥皮要求。点击营地即可查看方向指引，移动和战斗由你操作。
+- **看进度**　经验槽显示百分比和升级所需经验。展开详情可查看每只怪的经验、上次击杀耗时、双倍经验，以及阵营祝福和龙头增益的剩余时间。
+- **回顾升级**　按等级查看击杀数与战斗用时。进入副本后，野外追踪和导航自动暂停。
 
-### 安装与使用
+「5天满级」是路线名称，实际用时取决于装备和刷怪节奏。
 
-1. 关闭游戏，下载 [ZIP 压缩包](https://github.com/JovenCalme/InfiniteLeveling/archive/refs/heads/main.zip) 并解压。
-2. 将包含 `InfiniteLeveling.toc` 的目录改名为 `InfiniteLeveling`，整个复制到 `_forever_\Interface\AddOns\`。保留 `Libs`、`Media` 和所有 Lua 文件。
+### 安装与更新
+
+1. 退出游戏，下载 [InfiniteLeveling-4.52.13.zip][package]。在 [最新发布页][latest] 也可以找到安装包，请在 **Assets** 下选择 `InfiniteLeveling-版本号.zip`。
+2. 解压后，将整个 `InfiniteLeveling` 文件夹放入 `_forever_\Interface\AddOns\`，无需改名。更新时替换同名插件文件夹。
 3. 启动游戏并启用插件。输入 `/il` 打开面板，选择「路线」查看推荐目标。
 
-适用于无限服客户端，当前界面为简体中文。「5天满级」是预设路线名称，实际用时取决于角色、装备和刷怪节奏。
+安装后，插件文件应位于 `_forever_\Interface\AddOns\InfiniteLeveling\InfiniteLeveling.toc`。
 
 ## English
 
-InfiniteLeveling helps you choose where to grind, which enemies to target, and when to expect your next level. The HUD uses recent kills to estimate how many enemies remain and how long the level will take.
+InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate how many kills and how much time remain until your next level. It runs on the WoW Forever client. The in-game interface is in Simplified Chinese.
 
-- **Plan a route.** Start with a faction-specific 1–60 route. Dynamic recommendations factor in enemy levels, kill efficiency, and travel time. The preset route remains available when data is sparse.
-- **Find a camp.** Compare levels, coordinates, spawn counts, and skinning requirements on the world map. Select a camp for directions. You control movement and combat.
-- **Track each session.** See XP per hour, your last kill time, and rested XP. Timers show your faction's city buff and Rallying Cry of the Dragonslayer. Inactive buffs appear in gray.
-- **Review each level.** Check past kill counts and time spent fighting. Outdoor tracking and navigation pause in instances.
+- **Plan a route.** Start with the five-day preset for your faction. Dynamic recommendations weigh enemy levels, kill efficiency, and travel time. When you level up, the addon reassesses your target and updates active navigation.
+- **Find a camp.** Compare zones by difficulty and check each camp’s featured enemy, coordinates, spawn count, and skinning requirements. Select a camp for directions. You control movement and combat.
+- **Track progress.** The XP bar shows your progress and XP remaining. Expand the HUD for XP per kill, your last kill time, rested XP, and timers for your faction’s city buff and Rallying Cry of the Dragonslayer.
+- **Review each level.** Check kill counts and time spent fighting by level. Outdoor tracking and navigation pause in instances.
 
-### Installation
+“5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies with gear and pace.
 
-1. Close the game, [download the ZIP](https://github.com/JovenCalme/InfiniteLeveling/archive/refs/heads/main.zip), and extract it.
-2. Rename the folder containing `InfiniteLeveling.toc` to `InfiniteLeveling`. Copy it into `_forever_\Interface\AddOns\` with `Libs`, `Media`, and all Lua files intact.
-3. Launch the game, enable the addon, and type `/il`. Open the **路线** tab to see your recommended target.
+### Install or update
 
-The addon targets the Forever client. The in-game interface is currently in Simplified Chinese. “5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies.
+1. Close the game and download [InfiniteLeveling-4.52.13.zip][package]. You can also find the ZIP under **Assets** on the [latest release page][latest]. Choose `InfiniteLeveling-<version>.zip`.
+2. Extract the ZIP and copy the included `InfiniteLeveling` folder directly into `_forever_\Interface\AddOns\`. Keep the folder name as is. When updating, replace the existing addon folder.
+3. Launch the game, enable the addon, and type `/il`. Open **路线** (Routes) to see your recommended target.
+
+The installed file should be at `_forever_\Interface\AddOns\InfiniteLeveling\InfiniteLeveling.toc`.
+
+## Screenshots
+
+以下截图均来自无限服客户端，点击可查看原图。<br>
+Captured in the Forever client. Select an image to view it at full size.
+
+### 升级路线与推荐怪物 · Routes and suggested targets
+
+<p align="center">
+  <a href="docs/screenshots/routes.png"><img src="docs/screenshots/routes.png" width="640" alt="西部荒野路线与推荐怪物列表 / Westfall route and recommended mobs"></a>
+</p>
+
+| 全部地图 · Zone difficulty | 营地列表 · Camps and skinning |
+| --- | --- |
+| [![按角色等级标注地图难度 / Zones by difficulty](docs/screenshots/zones.png)](docs/screenshots/zones.png) | [![银松森林营地与剥皮要求 / Silverpine Forest camps and skinning requirements](docs/screenshots/camps.png)](docs/screenshots/camps.png) |
 
 ## Commands
 
@@ -51,3 +76,6 @@ The addon targets the Forever client. The in-game interface is currently in Simp
 | `/il learn` | 自动学习每只怪的经验 | Learn XP from recent kills |
 | `/il skin` | 查看剥皮技能与可剥等级 | Check skinning skill and eligible levels |
 | `/il help` | 查看帮助 | Show help |
+
+[package]: https://github.com/JovenCalme/InfiniteLeveling/releases/download/v4.52.13/InfiniteLeveling-4.52.13.zip
+[latest]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest
