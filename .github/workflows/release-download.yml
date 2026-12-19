@@ -1,0 +1,58 @@
+name: Keep the latest addon download available
+
+on:
+  release:
+    types: [published, released]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  download:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: addon-download-${{ github.event.release.id || 'latest' }}
+    steps:
+      - name: Copy the published installer to the stable asset name
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id || 'latest' }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          stable=InfiniteLeveling.zip
+          endpoint="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+
+          # A publisher may finish uploading the package after publishing the release.
+          for attempt in {1..12}; do
+            release=$(gh api "$endpoint")
+            jq -e '(.draft or .prerelease) | not' <<< "$release" >/dev/null || exit 0
+            tag=$(jq -r '.tag_name' <<< "$release")
+            versioned="InfiniteLeveling-${tag#v}.zip"
+            assets=$(jq -c '[.assets[] | select(.state == "uploaded")]' <<< "$release")
+            if jq -e --arg name "$stable" 'any(.[]; .name == $name)' <<< "$assets" >/dev/null; then
+              echo "The stable download is already present."
+              exit 0
+            fi
+            source=$(jq -c --arg name "$versioned" '.[] | select(.name == $name)' <<< "$assets")
+            if [[ -n "$source" ]]; then break; fi
+            sleep 10
+          done
+          if [[ -z "$source" ]]; then
+            echo "::error::No matching addon ZIP was uploaded."
+            exit 1
+          fi
+
+          asset_id=$(jq -r '.id' <<< "$source")
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$stable"
+          digest=$(jq -r '.digest // empty' <<< "$source")
+          if [[ -n "$digest" ]]; then
+            [[ "$digest" == "sha256:$(sha256sum "$stable" | cut -d' ' -f1)" ]]
+          fi
+          unzip -tq "$stable"
+          unzip -Z1 "$stable" | grep -Fx 'InfiniteLeveling/InfiniteLeveling.toc'
+          gh release upload --repo "$GITHUB_REPOSITORY" -- "$tag" "$stable"
