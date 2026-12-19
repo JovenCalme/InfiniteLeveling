@@ -77,5 +77,29 @@ Captured in the Forever client. Select an image to view it at full size.
 | `/il skin` | 查看剥皮技能与可剥等级 | Check skinning skill and eligible levels |
 | `/il help` | 查看帮助 | Show help |
 
+## 发布版本 / Publishing a release
+
+维护者将正式版本标签 `v主版本.次版本.修订号` 推送到 GitHub 即可发布。标签应指向已测试、包含发布工作流的提交。以下以 `v4.52.14` 为例。
+
+Maintainers can publish a stable release by pushing a `vMAJOR.MINOR.PATCH` tag on a tested commit that includes the release workflow. The example below uses `v4.52.14`.
+
+```sh
+git tag -a v4.52.14 -m "InfiniteLeveling 4.52.14"
+git push origin v4.52.14
+```
+
+工作流只在安装包内更新 TOC 版本号。它会根据上一个版本以来的变化生成中英文摘要，校验版本包和固定下载包后再公开发布。在 Actions 中手动运行 **Release InfiniteLeveling** 只做测试和打包。
+
+The workflow stamps the TOC inside the ZIP, generates a bilingual summary of changes since the previous version, and verifies both ZIPs before publishing. Running **Release InfiniteLeveling** manually in Actions only tests and builds the package.
+
+可在提交说明末尾成对添加以下两行，补充面向玩家的具体变化。
+
+Optionally add paired lines to a commit message to describe a change in both languages.
+
+```text
+Release-ZH: 经验槽现在显示升级还需的经验。
+Release-EN: The XP bar now shows how much XP remains until the next level.
+```
+
 [package]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest/download/InfiniteLeveling.zip
 [latest]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest
