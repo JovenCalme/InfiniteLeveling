@@ -2,7 +2,7 @@
 
 魔兽世界无限服 1–60 级刷怪升级助手 · A level 1–60 grinding guide for WoW Forever
 
-**[下载插件 / Download v4.52.13 ZIP][package]** · [最新版本与更新说明 / Latest release notes][latest]
+**[下载最新版 / Download latest ZIP][package]** · [更新说明 / Release notes][latest]
 
 原作者 / Original author　[**fuhesong**](https://bbs.nga.cn/nuke.php?func=ucp&uid=555067) · [NGA 原帖 / Original NGA thread](https://bbs.nga.cn/read.php?tid=47977944)
 
@@ -25,7 +25,7 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 ### 安装与更新
 
-1. 退出游戏，下载 [InfiniteLeveling-4.52.13.zip][package]。在 [最新发布页][latest] 也可以找到安装包，请在 **Assets** 下选择 `InfiniteLeveling-版本号.zip`。
+1. 退出游戏，下载最新版 [InfiniteLeveling.zip][package]。也可在[最新发布页][latest]的 **Assets** 下下载同名安装包。
 2. 解压后，将整个 `InfiniteLeveling` 文件夹放入 `_forever_\Interface\AddOns\`，无需改名。更新时替换同名插件文件夹。
 3. 启动游戏并启用插件。输入 `/il` 打开面板，选择「路线」查看推荐目标。
 
@@ -44,7 +44,7 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 
 ### Install or update
 
-1. Close the game and download [InfiniteLeveling-4.52.13.zip][package]. You can also find the ZIP under **Assets** on the [latest release page][latest]. Choose `InfiniteLeveling-<version>.zip`.
+1. Close the game and download the latest [InfiniteLeveling.zip][package]. You can also find this file under **Assets** on the [latest release page][latest].
 2. Extract the ZIP and copy the included `InfiniteLeveling` folder directly into `_forever_\Interface\AddOns\`. Keep the folder name as is. When updating, replace the existing addon folder.
 3. Launch the game, enable the addon, and type `/il`. Open **路线** (Routes) to see your recommended target.
 
@@ -77,5 +77,5 @@ Captured in the Forever client. Select an image to view it at full size.
 | `/il skin` | 查看剥皮技能与可剥等级 | Check skinning skill and eligible levels |
 | `/il help` | 查看帮助 | Show help |
 
-[package]: https://github.com/JovenCalme/InfiniteLeveling/releases/download/v4.52.13/InfiniteLeveling-4.52.13.zip
+[package]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest/download/InfiniteLeveling.zip
 [latest]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest
