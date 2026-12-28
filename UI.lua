@@ -129,7 +129,7 @@ contents = {}
 local tabBtns = {}
 local currentTab = 1
 -- 每页内容高度(记录页会按实际记录条数动态改)
-local PAGE_H = { 498, 556, 430, 520, 500, 660, 730, 1070, 890, 720 }
+local PAGE_H = { 498, 556, 430, 520, 500, 660, 730, 1070, 914, 720 }
 
 local function CreateText(parent, key, size, r, g, b, anchor, x, y, font)
     -- 统一字体(内置黑体),并默认占满内容宽度 -> 文字自动换行
@@ -2083,7 +2083,7 @@ local function BuildFrame()
     for i = #uiBuildErrs, 1, -1 do uiBuildErrs[i] = nil end
     frame = CreateFrame("Frame", "IL_MainFrame", UIParent)
     -- 固定尺寸(用户要求:后台面板不再拖动改大小)
-    frame:SetFrameStrata("HIGH")
+    frame:SetFrameStrata("DIALOG")
     frame:SetSize(PANEL_W, PANEL_H)
     if IL.GetUIScale then frame:SetScale(FinalScale(IL.GetUIScale())) end
     frame:SetPoint("CENTER", 0, 0)
@@ -3443,7 +3443,7 @@ local function EnsureRoutePicker()
     routePicker:SetPoint("CENTER")
     routePicker:SetMovable(true)
     routePicker:EnableMouse(true)
-    routePicker:SetFrameStrata("DIALOG")
+    routePicker:SetFrameStrata("FULLSCREEN_DIALOG")
     routePicker:SetScript("OnShow", function()
         if not frame or not frame:IsShown() then return end
         if not layoutRefs.shade then
