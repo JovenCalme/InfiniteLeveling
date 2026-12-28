@@ -155,6 +155,8 @@ function CreateFrame(kind, name, parent)
     function f:GetFrameStrata() return self.strata or "HIGH" end
     function f:SetFrameStrata(s) self.strata=s end
     function f:SetScript(name, cb) self.scripts[name]=cb end
+    function f:HookScript(name, cb) self.scripts[name]=cb end
+    function f:SetEnabled(on) self.disabled=not on end
     function f:IsShown() return self.shown end
     function f:Show() self.shown=true end
     function f:Hide() self.shown=false end
@@ -178,6 +180,9 @@ end
 IL.CloseButton = function(p) return CreateFrame("Button",nil,p) end
 IL.ScrollFrame = function(p) return CreateFrame("ScrollFrame",nil,p) end
 for _,k in ipairs({"BindWindowPosition","SetFont","ThemeText","ThemeSurface","SetButtonFont","FitBox","FadeIn"}) do IL[k]=noop end
+IL.Truncate = function(label, value) label:SetText(value) end
+IL.Palette = function() return {ink={1,1,1},on={0,0,0}} end
+IL.OnPalette = function(_, paint) paint(IL.Palette()) end
 loadModule("UI")
 Core.GetPlayerState = function() return {level=level} end
 Core.UseOptimalRoute()
@@ -190,13 +195,35 @@ local function findButton(label)
     end
     return assert(found)
 end
-findButton("人形怪打钱线").scripts.OnClick()
-findButton("启用所选路线").scripts.OnClick()
+local goldTab = findButton("人形怪打钱线")
+goldTab.scripts.OnClick(goldTab)
+assert(IL.DB.startLine ~= "GoldHumanoid", "browsing a line applied it")
+local messages, oldPrint = {}, print
+print = function(message) messages[#messages + 1] = message end
+findButton("完整路线发到聊天").scripts.OnClick()
+print = oldPrint
+assert(messages[1]:find("人形怪打钱线", 1, true) and #messages > 3, "printed another route")
+assert(IL.DB.startLine ~= "GoldHumanoid", "printing a line applied it")
+findButton("启用打钱路线").scripts.OnClick()
 assert(IL.DB.startLine == "GoldHumanoid")
 level = 5
-findButton("一命模式").scripts.OnClick()
-findButton("启用所选路线").scripts.OnClick()
+local hardcoreTab = findButton("一命模式")
+hardcoreTab.scripts.OnClick(hardcoreTab)
+findButton("启用一命模式").scripts.OnClick()
 assert(IL.DB.hardcore and IL.UI.CurrentSeg()==nil)
+assert(findButton("此线路已启用").disabled)
+findButton("全部路段").scripts.OnClick()
+assert(findButton("全部路段").selected)
+local autoOnlyRows = 0
+for _, row in ipairs(allFrames) do
+    if row.kind == "Button" and row.level and row.shown then
+        assert(row.scripts.OnClick == nil, "Hardcore row can pin a step")
+        autoOnlyRows = autoOnlyRows + 1
+    end
+end
+assert(autoOnlyRows > 10)
+findButton("等级附近").scripts.OnClick()
+assert(findButton("等级附近").selected)
 Core.UseOptimalRoute()
 level=10
 print("route picker buttons switch gold and hardcore")
