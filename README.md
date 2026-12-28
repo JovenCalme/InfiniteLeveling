@@ -23,7 +23,7 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 「5天满级」是路线名称，实际用时取决于装备和刷怪节奏。
 
-主分支新增人形怪打钱线和一命路线。一命模式从 6 级开始，只推荐已知最高等级比角色低至少 4 级的怪物。点击怪物列表中的点数可在地图上预览刷点。
+v4.52.15 新增人形怪打钱线和一命路线。一命模式从 6 级开始，只推荐已知最高等级比角色低至少 4 级的怪物。点击怪物列表中的点数可在地图上预览刷点。
 
 ### 安装与更新
 
@@ -44,7 +44,7 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 
 “5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies with gear and pace.
 
-The main branch adds humanoid gold farming and Hardcore routes. Starting at level 6, Hardcore mode recommends mobs whose known maximum level is at least four levels below yours. Click the spawn count in the mob list to preview locations on the map.
+Version 4.52.15 adds humanoid gold farming and Hardcore routes. Starting at level 6, Hardcore mode recommends mobs whose known maximum level is at least four levels below yours. Click the spawn count in the mob list to preview locations on the map.
 
 ### Install or update
 

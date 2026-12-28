@@ -142,7 +142,6 @@ for _, h in ipairs(keys(buckets)) do emit("Kind-" .. h, buckets[h]) end
 emit("Kind", #keys(kinds))
 
 local toc = table.concat(preserved, "\n") .. "\n"
-toc = toc:gsub("## Version: [^\n]+", "## Version: 4.52.14", 1)
 toc = toc:gsub("## X%-IL%-Schema: 2\n", function(s)
     return s .. table.concat(generated, "\n") .. "\n"
 end, 1)
