@@ -23,11 +23,14 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 「5天满级」是路线名称，实际用时取决于装备和刷怪节奏。
 
-### [v4.52.16 更新说明][v416]
+在「路线 → 线路」可选择 1–60 级采矿打怪线。详见 [v4.52.16 路线设置说明][v416]。
 
-- **采矿打怪线**　在「路线 → 线路」选择这条 1–60 级路线。13 个路段共设 14 个区域路标。先在出生地打怪，5 级起前往联盟矿区，56 级转到海加尔山做任务。路标用于找矿区和任务区，矿脉位置与刷新时间以游戏内为准。
-- **路线设置**　用下拉菜单选择模式、线路和路段。「路线优化」中的「人形优先」和「怪物至少比我低」可分别开启，也可同时使用。更改偏好会保留当前线路，已停止的导航不会自行启动。
-- **等级差与导航**　勾选后可填 1–59 级。角色 18 级时填 2，推荐的怪物最高为 16 级。一命安全线仍要求至少低 4 级。没有符合条件的目标时，自动导航会等待。关闭刷点地图可返回原来的插件页面。
+### [v4.52.17 更新说明][v417]
+
+- **本地图采集**　升级追踪按已学专业显示采矿、采药和剥皮的图标与技能点。跨图导航时，矿石和草药列表仍跟随角色所在地图。
+- **技能与颜色**　原「剥皮」页更名为「专业」。输入 `/il` 后选择「专业」，即可查看材料图标和所需点数。红色表示技能不足，橙、黄、绿表示升点机会依次降低，灰色通常不再升点。
+- **采集数据**　内置 43 张地图的矿草分布，共 435 条地图与资源的对应记录，无需额外安装数据库插件。列表供选区参考，无法显示资源是否已刷新。
+- **剥皮提示**　保留可剥怪物的最高等级，并按本图怪物等级估算皮料。主城等缺少怪物记录的地图会显示通用皮料参考。路线和寻怪列表高亮显示「可剥」，不可剥显示 `-`，寻怪页未确认的记录仍显示 `?`。
 
 ### 安装与更新
 
@@ -48,11 +51,14 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 
 “5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies with gear and pace.
 
-### [What's new in v4.52.16][v416]
+Select the level 1–60 Mining and Grinding route under **路线 → 线路**. See the [v4.52.16 route settings guide][v416].
 
-- **Mining and Grinding** — Select **采矿打怪线** under **路线 → 线路**. This level 1–60 route has 13 stages and 14 area waypoints. Start in your racial starting zone, visit Alliance mines from level 5, then quest in Mount Hyjal from level 56. The waypoints guide you to the area. Ore locations and respawn times vary.
-- **Route settings** — Use the dropdowns to choose your mode, route and stage. Under **路线优化**, enable **人形优先** (prefer humanoids), **怪物至少比我低** (minimum level gap), or both. Your route stays selected, and changing a preference leaves stopped navigation off.
-- **Level gap and navigation** — Choose a gap of 1–59 levels. At level 18, a gap of 2 limits recommendations to mobs whose known maximum level is 16 or lower. Hardcore routes keep a minimum gap of four. Auto-navigation waits when no target qualifies. Close the spawn map to return to the previous addon tab.
+### [What's new in v4.52.17][v417]
+
+- **Gathering on your current map** — The leveling HUD shows icons and skill points for Mining, Herbalism and Skinning when learned. While traveling, the ore and herb lists follow your character’s current map.
+- **Skills and colors** — The Skinning tab is now **专业** (Professions). Type `/il` and open it to see material icons and skill requirements. Red means your skill is too low. Orange, yellow and green indicate decreasing chances of a skill gain. Gray usually gives no skill points.
+- **Gathering data** — The addon includes 435 ore and herb entries across 43 maps. No extra database addon is required. The lists show which resources can appear in a zone. Respawns are not tracked.
+- **Skinning** — See the highest mob level you can skin and estimated leather types based on local mob levels. In cities and other areas without mob data, the tab shows a general leather guide. The route and scouting lists highlight **可剥** (skinnable) and show `-` for unskinnable mobs. Scouting keeps `?` for unknown status.
 
 ### Install or update
 
@@ -87,7 +93,7 @@ Captured in the Forever client. Select an image to view it at full size.
 | `/il optimal` | 恢复推荐路线 | Return to the recommended route |
 | `/il run` · `/il stop` | 开始或停止导航 | Start or stop navigation |
 | `/il learn` | 自动学习每只怪的经验 | Learn XP from recent kills |
-| `/il skin` | 查看剥皮技能与可剥等级 | Check skinning skill and eligible levels |
+| `/il skin` | 打开专业页并查看剥皮技能与可剥等级 | Open Professions and check skinning skill and eligible levels |
 | `/il help` | 查看帮助 | Show help |
 
 ## 发布版本 / Publishing a release
@@ -117,3 +123,4 @@ Release-EN: The XP bar now shows how much XP remains until the next level.
 [package]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest/download/InfiniteLeveling.zip
 [latest]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest
 [v416]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.16
+[v417]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.17

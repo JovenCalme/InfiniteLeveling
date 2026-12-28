@@ -2,7 +2,7 @@
 ## Title: InfiniteLeveling |cff8fbad1无限服纯打怪升级助手|r
 ## Notes: 纯打怪升级：默认最优1-60路线(真实怪级) + 全地图怪营标注 + 暗黑风格屏幕面板(字号可调) + 1-60升级荣耀记录(每级击杀/用时/自动截图/分享) + 剥皮技能助手 + 头顶骷髅自动标记 + 击杀统计(官方+累计) + 自动销毁垃圾 + 内置中文字体
 ## Author: WorkBuddy
-## Version: 4.52.16
+## Version: 4.52.17
 ## SavedVariables: ILRDB, ILRDB_LEGACY, ILScanShare
 ## SavedVariablesPerCharacter: ILDB
 
