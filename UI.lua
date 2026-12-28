@@ -1983,8 +1983,7 @@ local function ShowTargetOnMap()
     nav.SetFocus(point.mapID, point.x, point.y, point.name, point.seg, point.mobHi, point.mobRoute, point.npcID)
     local focus = nav.GetFocus()
     if focus and focus.mapID == point.mapID and focus.x == point.x and focus.y == point.y and IL.WorldMap then
-        IL.WorldMap.RequestMap(focus.mapID)
-        IL.WorldMap.OpenFocus()
+        IL.WorldMap.OpenFocus(frame)
     end
 end
 

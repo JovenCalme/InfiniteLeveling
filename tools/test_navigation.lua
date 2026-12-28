@@ -316,6 +316,26 @@ function WorldMapFrame:GetCanvas() return canvas end
 loadModule("WorldMap")
 local WM=IL.WorldMap
 
+do
+    local originalAfter = C_Timer.After
+    local delayed = {}
+    C_Timer.After = function(_, fn) delayed[#delayed + 1] = fn end
+    local panel = CreateFrame("Frame")
+    Nav.SetFocus(1411, 50, 45, "test")
+    WM.OpenFocus(panel)
+    assert(WorldMapFrame:IsShown() and not panel:IsShown(), "map pins overlap the settings panel")
+    WorldMapFrame:Hide()
+    WorldMapFrame.scripts.OnHide()
+    assert(panel:IsShown(), "closing the map did not restore the settings panel")
+    WM.RequestMap(1412)
+    for _,fn in ipairs(delayed) do fn() end
+    assert(map==1411 and not WorldMapFrame:IsShown(), "late refresh switched maps after close")
+    WM.RequestMap(nil)
+    WorldMapFrame:Show()
+    C_Timer.After = originalAfter
+    Nav.ClearFocus()
+end
+
 level, map = 6, 1412
 assert(Core.SetHardcore(true))
 local oneLifeRoute = assert(IL.UI.CurrentSeg())

@@ -867,7 +867,8 @@ else
 end
 
 local function RefreshAll()
-    if IL.instancePaused or mapPaused then return end
+    -- 关图后到达的延迟回调不能消耗下一次打开地图的定位请求。
+    if IL.instancePaused or mapPaused or not WorldMapFrame or not WorldMapFrame:IsShown() then return end
     -- 点选怪时地图没开:打开后自动切到怪所在的那张图(否则图钉画不出来)
     if pendingMobMap and not preview then
         local mid = pendingMobMap
@@ -935,11 +936,34 @@ function WM.OnFocusChanged()
     RefreshFocusPin()
 end
 
+-- 地图模块延迟启动，登录后立即从面板打开地图也需要能返回。
+local hookedMap
+local function EnsureMapCloseHook()
+    if WorldMapFrame == hookedMap or not WorldMapFrame.HookScript then return end
+    hookedMap = WorldMapFrame
+    WorldMapFrame:HookScript("OnHide", function()
+        if campList then campList:Hide() end
+        if preview or returnPanel then
+            preview = nil
+            ClearMobPin()
+            local panel = returnPanel
+            returnPanel = nil
+            if panel then panel:Show() end
+        end
+        -- 只清世界画布对象;小地图图钉在关图后仍要帮玩家跑路.
+        ClearWorldStepPins()
+        ClearFocusPin()
+        campSig = nil
+        if WM.RefreshCampPins then WM.RefreshCampPins() end
+    end)
+end
+
 function WM.Init()
     if not WorldMapFrame then
         C_Timer.After(2, function() WM.Init() end)
         return
     end
+    EnsureMapCloseHook()
     BuildInfoBar()
 
     if WorldMapFrame.HookScript then
@@ -989,21 +1013,6 @@ function WM.Init()
             C_Timer.After(0.45, RefreshAll)
             TrackMapPan()
         end)
-        WorldMapFrame:HookScript("OnHide", function()
-            if campList then campList:Hide() end
-            if preview or returnPanel then
-                preview = nil
-                ClearMobPin()
-                local panel = returnPanel
-                returnPanel = nil
-                if panel then panel:Show() end
-            end
-            -- 只清世界画布对象;小地图图钉在关图后仍要帮玩家跑路.
-            ClearWorldStepPins()
-            ClearFocusPin()
-            campSig = nil
-            if WM.RefreshCampPins then WM.RefreshCampPins() end
-        end)
     end
 
     if type(WorldMapFrame.OnMapChanged) == "function" and hooksecurefunc then
@@ -1051,6 +1060,14 @@ function WM.ToggleAutoFocus()
     Notify("打开大地图自动定位到当前刷怪点: " .. (AutoFocusEnabled() and "开" or "关"))
 end
 
+local function HidePanelForMap(panel)
+    EnsureMapCloseHook()
+    if panel and panel:IsShown() and WorldMapFrame:IsShown() then
+        returnPanel = panel
+        panel:Hide()
+    end
+end
+
 -- 只预览当前行的坐标，保留原来的锁定、路线和导航焦点。
 function WM.OpenPreview(point)
     if IL.instancePaused or mapPaused then return end
@@ -1068,10 +1085,7 @@ function WM.OpenPreview(point)
         Notify("无法打开该地图")
         return
     end
-    if IL_MainFrame and IL_MainFrame:IsShown() then
-        returnPanel = IL_MainFrame
-        returnPanel:Hide()
-    end
+    HidePanelForMap(IL_MainFrame)
     TrackMapPan()
     RefreshAll()
     C_Timer.After(0.25, function()
@@ -1079,17 +1093,24 @@ function WM.OpenPreview(point)
     end)
 end
 
-function WM.OpenFocus()
+function WM.OpenFocus(panel)
     if IL.instancePaused or mapPaused then return end
+    if not WorldMapFrame then Notify("地图尚未加载"); return end
+    if InCombatLockdown and InCombatLockdown() then Notify("请脱战后查看刷点"); return end
     local focus = IL.Nav and IL.Nav.GetFocus and IL.Nav.GetFocus()
     if not focus or not focus.mapID then
         Notify("还没有刷怪点: 先点一条路线的导航/标记,再试.")
         return
     end
+    pendingMobMap = nil
     WM.SwitchToMap(focus.mapID)
-    if WorldMapFrame and WorldMapFrame.Show and not WorldMapFrame:IsShown() then
-        WorldMapFrame:Show()
+    if not WorldMapFrame:IsShown() then WorldMapFrame:Show() end
+    if HostMapID() ~= focus.mapID then WM.SwitchToMap(focus.mapID) end
+    if not WorldMapFrame:IsShown() or HostMapID() ~= focus.mapID then
+        Notify("无法打开该地图")
+        return
     end
+    HidePanelForMap(panel)
     C_Timer.After(0.25, RefreshAll)
     Notify("已定位到当前刷怪点: " .. tostring(IL.Clean(focus.name)))
 end
