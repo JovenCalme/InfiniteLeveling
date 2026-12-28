@@ -1,22 +1,8 @@
--- InfiniteLeveling / Config.lua  (v4.5 精确怪级版)
--- 数据来源:本服自带 QuestieDB(v4, 2026-11 版)的 baked 元数据,离线重建成
--- 664 个"纯空间聚类"营地:每个营地只统计真正刷在那里的怪,记录代表怪的真实
--- 等级区间(lvLo/lvHi)与纯度,不再把邻近高等级哨塔怪平均进来.
---
--- 每条线路独立跑一次动态规划:角色等级必须落在营地的真实怪级区间内才便宜,
--- 怪比自己高 3 级以上 / 低 4 级以上都重罚,所以不会出现"22 级被送去 14 级矿场".
--- 老路线 1-30 级按种族分 6 条起手线,31-60 级两阵营通用;老段每段 3 个主刷点 + 2 个备选营地.
--- 5 天满级路线(v4.22.0):部落两条(杜隆塔尔/莫高雷) + 联盟三条都带 day=1..5,
---   1-12 走种族出生图(新手村),12-60 用作者在游戏里标的坐标 —— 每段只有 1 个
---   "作者标记点"、alts 为空;Shared 只给某条线没覆盖到的等级补位.
---
--- 字段:minL/maxL 适用等级 | map/mapName 地图 | mob 主要怪 | mobLo/mobHi 真实怪级
---       steps 主刷点(x/y 为地图百分比 0-100,mapID 为 uiMapID,lvLo/lvHi 该点真实怪级)
---       alts 备选营地(带 lo/hi 真实怪级)| alt 备选地图文字 | note 说明
-
+-- 主线、打钱线和一命路线由 tools/import_data.lua 写入 TOC。
+-- 路线段使用常驻缓存，保持 GetSegKey 等按对象引用查找的逻辑。
 local addonName, IL = ...
 
-IL.Version = "4.51.0"   -- 面板标题用(改动功能时同步 deploy.py 的 TOC 版本)
+IL.Version = "4.52.14"
 
 IL.Routes = IL.Data.Tables("Routes")
 
@@ -29,6 +15,9 @@ IL.RouteLines = {
     { key="AllianceLoch", name="联盟-丹莫罗线", faction="Alliance", races={"Dwarf", "Gnome"}, desc="矮人/侏儒起手:丹莫罗 1-12 -> 西部荒野 -> 赤脊山 -> 暮色 -> 尘泥 -> 塔纳利斯 -> 环形山 -> 冬泉" },
     { key="AllianceTeldrassil", name="联盟-泰达希尔线", faction="Alliance", races={"NightElf"}, desc="暗夜精灵起手:泰达希尔 1-12 -> 西部荒野 -> 赤脊山 -> 暮色 -> 尘泥 -> 塔纳利斯 -> 环形山 -> 冬泉" },
     { key="Shared", name="通用 31-60 主线", faction="All", races={}, desc="两阵营通用:荆棘谷/凄凉/菲拉斯 -> 艾萨拉/冬泉谷" },
+    { key="GoldHumanoid", name="人形怪打钱线", faction="All", races={}, desc="全等级通用:专打人形怪(更常掉金币),人形密集/洞穴点,边升级边掉G", gold=true },
+    { key="HardcoreHorde", name="部落-一命模式", faction="Horde", races={}, hardcore=true, desc="一命模式:只打怪最高级<=人物-4(人物比怪高4级以上),6级起生效,按刷点密度选点" },
+    { key="HardcoreAlliance", name="联盟-一命模式", faction="Alliance", races={}, hardcore=true, desc="一命模式:只打怪最高级<=人物-4(人物比怪高4级以上),6级起生效,按刷点密度选点" },
 }
 
 -- 种族 -> 起手线路(UnitRace 的 fileName)

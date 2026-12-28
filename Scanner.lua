@@ -506,7 +506,7 @@ function S.List(mapID)
     if type(entry) ~= "table" or type(entry.mobs) ~= "table" then return out end
     for id, rec in pairs(entry.mobs) do
         if type(rec) == "table" then
-            local row, mid = IL.Data.NPC(id)
+            local row, mid = IL.Data.NPC(id, mapID)
             local lib = row and {name = row[3], lo = row[1], hi = row[2], mapID = mid}
             local clientName = IL.NpcNameCached and IL.NpcNameCached(id) or nil
             local nm = clientName or rec.name or ("ID" .. tostring(id))

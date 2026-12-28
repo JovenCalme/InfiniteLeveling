@@ -375,20 +375,6 @@ end
 
 -- 原生路点兜底(仅在 HBD 无法解析坐标时使用)
 local wakeTicker, nativeWaypoint, activePoint, suspended
-local function WakeWaypoint()
-    local st = C_SuperTrack
-    if type(st) ~= "table" or type(st.SetSuperTrackedUserWaypoint) ~= "function" then return end
-    local fn = st.SetSuperTrackedUserWaypoint
-    pcall(fn, false)
-    pcall(fn, true)
-    if wakeTicker then wakeTicker:Cancel() end
-    local n = 0
-    wakeTicker = C_Timer.NewTicker(0.25, function(ticker)
-        n = n + 1
-        pcall(fn, true)
-        if n >= 4 then ticker:Cancel(); wakeTicker = nil end
-    end)
-end
 
 -- 比较时读回当前用户路点，避免清除玩家自己换上的标记。
 local function CurrentWaypoint()
@@ -408,25 +394,74 @@ local function IsAddonWaypoint(point)
         and math.abs(x - saved.x) < 0.00001 and math.abs(y - saved.y) < 0.00001
 end
 
-local function NativeGo(uiMapID, x, y, keepWaypoint)
+local function WakeWaypoint()
+    local st = C_SuperTrack
+    if type(st) ~= "table" or type(st.SetSuperTrackedUserWaypoint) ~= "function" then return end
+    local fn = st.SetSuperTrackedUserWaypoint
+    pcall(fn, false)
+    pcall(fn, true)
+    if wakeTicker then wakeTicker:Cancel() end
+    local n = 0
+    wakeTicker = C_Timer.NewTicker(0.25, function(ticker)
+        if not IsAddonWaypoint(CurrentWaypoint()) then
+            ticker:Cancel()
+            wakeTicker = nil
+            return
+        end
+        n = n + 1
+        pcall(fn, true)
+        if n >= 4 then ticker:Cancel(); wakeTicker = nil end
+    end)
+end
+
+local function ClearAddonWaypoint()
+    if wakeTicker then wakeTicker:Cancel(); wakeTicker = nil end
+    if IsAddonWaypoint(CurrentWaypoint()) and C_Map.ClearUserWaypoint then
+        pcall(C_Map.ClearUserWaypoint)
+    end
+    nativeWaypoint = nil
+end
+
+local function NativeGo(point, keepWaypoint)
     if keepWaypoint then
         local current = CurrentWaypoint()
-        if current and not IsAddonWaypoint(current) then return false end
+        if current and not IsAddonWaypoint(current) then return false, "playerWaypoint" end
     end
+    local uiMapID, x, y = point.mapID, point.x / 100, point.y / 100
     if not C_Map or type(C_Map.SetUserWaypoint) ~= "function" then return false end
     local ok, can = pcall(C_Map.CanSetUserWaypointOnMap, uiMapID)
     if ok and can == false then return false end
-    local ok2 = pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(uiMapID, x / 100, y / 100))
-    if not ok2 then return false end
-    nativeWaypoint = { mapID = uiMapID, x = x / 100, y = y / 100 }
+    if not UiMapPoint or not UiMapPoint.CreateFromCoordinates then return false end
+    local created, target = pcall(UiMapPoint.CreateFromCoordinates, uiMapID, x, y)
+    if not created or not target then return false end
+    local placed, result = pcall(C_Map.SetUserWaypoint, target)
+    if not placed or result == false then return false end
+    nativeWaypoint = { mapID = uiMapID, x = x, y = y, point = point }
     WakeWaypoint()
     return true
+end
+
+local function HardcoreRoute(seg)
+    return (seg and seg.hardcore) or (IL.Core.IsHardcore and IL.Core.IsHardcore())
+end
+
+function Nav.CanGuideMob(hi, seg, mapID, npcID)
+    if not HardcoreRoute(seg) then return true end
+    local level = IL.PlayerLevel and IL.PlayerLevel()
+    if seg and seg.hardcore and not IL.Core.HardcoreSegSafe(seg, level, IL.DB) then return false end
+    if mapID and npcID then
+        return IL.Core.HardcoreMobSafe({ hi = hi, mapID = mapID, npcID = npcID }, level)
+    end
+    return IL.Core.HardcoreSafe(hi, level)
 end
 
 -- 导航到指定坐标:优先自绘箭头,同时设原生路点作为地图/小地图指示
 function Nav.GoTo(opts)
     if IL.instancePaused then return false end
     if type(opts) ~= "table" then return false end
+    if (opts.seg or opts.mobRoute) and not Nav.CanGuideMob(opts.mobHi, opts.seg, opts.mapID, opts.npcID) then
+        return false
+    end
     local uiMapID = opts.mapID or Nav.ResolveMapID(opts.mapName)
     if not uiMapID then
         Notify("找不到地图:" .. tostring(opts.mapName or "?") ..
@@ -439,27 +474,29 @@ function Nav.GoTo(opts)
 
     local okHBD, wx, wy = pcall(HBD.GetWorldCoordinatesFromZone, HBD,
         opts.x / 100, opts.y / 100, uiMapID)
-    if not okHBD then wx, wy = nil, nil end
-    local point = { mapID = uiMapID, x = opts.x, y = opts.y, name = opts.name, seg = opts.seg, silent = true }
+    if not okHBD or not wy then wx, wy = nil, nil end
+    local point = { mapID = uiMapID, x = opts.x, y = opts.y, name = opts.name, seg = opts.seg,
+        mobRoute = opts.mobRoute, mobHi = opts.mobHi, npcID = opts.npcID, silent = true }
     if not wx then
-        if NativeGo(uiMapID, opts.x, opts.y, opts.keepWaypoint) then
+        local placed, reason = NativeGo(point, opts.keepWaypoint)
+        if placed then
             Nav.HideArrow()
             activePoint = point
-            Nav.SetFocus(uiMapID, opts.x, opts.y, opts.name or "打怪点", opts.seg)
+            Nav.SetFocus(uiMapID, opts.x, opts.y, opts.name or "打怪点", opts.seg, opts.mobHi, opts.mobRoute, opts.npcID)
             if not opts.silent then
                 Notify("地图路点：" .. tostring(opts.name or "打怪点"))
             end
             return true
         end
-        Notify("无法解析该坐标的导航数据.")
-        return false
+        if not opts.silent and not reason then Notify("无法解析该坐标的导航数据.") end
+        return false, reason
     end
 
     PointArrow(wx, wy, opts.name or "打怪点",
         { mapID = uiMapID, x = opts.x, y = opts.y })
     activePoint = point
-    NativeGo(uiMapID, opts.x, opts.y, opts.keepWaypoint)  -- 同步小地图/大地图路点指示
-    Nav.SetFocus(uiMapID, opts.x, opts.y, opts.name or "打怪点", opts.seg)
+    NativeGo(point, opts.keepWaypoint)
+    Nav.SetFocus(uiMapID, opts.x, opts.y, opts.name or "打怪点", opts.seg, opts.mobHi, opts.mobRoute, opts.npcID)
     if not opts.silent then
         Notify("导航：" .. (opts.name or "打怪点"))
     end
@@ -475,9 +512,9 @@ function Nav.ClearMarks()
     Nav.marksHidden = true
     Nav.ClearFocus()
     Nav.HideArrow()
-    if C_Map and type(C_Map.ClearUserWaypoint) == "function" then pcall(C_Map.ClearUserWaypoint) end
+    ClearAddonWaypoint()
     if IL.WorldMap and IL.WorldMap.RefreshPinsNow then IL.WorldMap.RefreshPinsNow() end
-    print("[纯打怪升级] 已清除地图标记、箭头与原生路点")
+    print("[纯打怪升级] 已清除插件地图标记、箭头与路点")
 end
 
 function Nav.IsMarksHidden()
@@ -504,7 +541,8 @@ function Nav.MarkTarget(opts)
     if not opts or not opts.mapID or not opts.x or not opts.y then return end
     -- 必须把 seg 一起带上:以前这里不带,把 GoTo 刚设好的 focus.seg 覆盖成 nil,
     -- 大地图就判断不出"焦点还在不在当前路线",换路线后按 M 还跳旧图
-    Nav.SetFocus(opts.mapID, opts.x, opts.y, opts.name or "导航目标", opts.seg)
+    Nav.SetFocus(opts.mapID, opts.x, opts.y, opts.name or "导航目标",
+        opts.seg, opts.mobHi, opts.mobRoute, opts.npcID)
 end
 
 -- 导航到当前路线段的某一步
@@ -517,22 +555,22 @@ function Nav.GoToStep(seg, stepIndex, noHold)
         Notify("该路线没有第 " .. tostring(stepIndex) .. " 步.")
         return false
     end
+    local p = Nav.GetPoint(seg, stepIndex, IL.DB and IL.DB.faction)
+    if not p then return false end
     Nav.StopAuto()
     if noHold then
         manualHold, manualStep = nil, nil        -- 换段:交回跟随路线
     else
         manualHold, manualStep = seg, stepIndex  -- 手动选步:箭头/HUD/大地图都指这一步
     end
-    local p = Nav.GetPoint(seg, stepIndex, IL.DB and IL.DB.faction)
     local mapName = Nav.GetStepMapName(seg, stepIndex, IL.DB and IL.DB.faction)
     local label = string.format("[%s] %d. %s", mapName or "地图",
         stepIndex, s.name or ("怪点" .. stepIndex))
     local mapID = (p and p.mapID) or s.mapID or Nav.ResolveMapID(s.mapName or seg.mapName)
     local x, y = (p and p.x) or s.x, (p and p.y) or s.y
-    local ok = Nav.GoTo({ name = label, mapID = mapID, x = x, y = y, seg = seg })
-    if ok then
-        Nav.MarkTarget({ name = label, mapID = mapID, x = x, y = y, seg = seg })
-    else
+    local ok = Nav.GoTo({ name = label, mapID = mapID, x = x, y = y, seg = seg,
+        mobHi = p.lvHi, npcID = p.npcID })
+    if not ok then
         -- 坐标/地图解析失败:别留下"手动第 N 步"的占位(否则 GetAutoStep 报 N 但箭头没动)
         manualHold, manualStep = nil, nil
     end
@@ -547,11 +585,13 @@ function Nav.GoToAlt(seg, altIndex)
         Notify("该段没有第 " .. tostring(altIndex) .. " 个备选点.")
         return false
     end
+    local hi = a.hi or a.lvHi
+    if not Nav.CanGuideMob(hi, seg) then return false end
     Nav.StopAuto()
     manualHold, manualStep = seg, nil
     local label = string.format("[%s] %s(%d级)", a.map, a.mob, a.lv or 0)
-    local ok = Nav.GoTo({ name = label, mapID = a.mapID, x = a.x, y = a.y, seg = seg })
-    if ok then Nav.MarkTarget({ name = label, mapID = a.mapID, x = a.x, y = a.y, seg = seg }) end
+    local ok = Nav.GoTo({ name = label, mapID = a.mapID, x = a.x, y = a.y, seg = seg, mobHi = hi })
+    if ok then Nav.MarkTarget({ name = label, mapID = a.mapID, x = a.x, y = a.y, seg = seg, mobHi = hi }) end
     return ok
 end
 
@@ -560,6 +600,10 @@ end
 local saveConfirm = {}
 
 function Nav.SaveHere(seg, stepIndex, faction)
+    if HardcoreRoute(seg) then
+        Notify("一命模式使用已知等级的怪点，无法保存自定义坐标")
+        return false
+    end
     local uiMapID, x, y = Nav.GetPlayerPos()
     if not uiMapID then
         Notify("读取当前位置失败,请确认不在副本/加载中.")
@@ -603,6 +647,8 @@ function Nav.SaveHere(seg, stepIndex, faction)
     -- 不取消选怪的话存了也看不到效果,用户会以为"存了没用"
     if stepIndex == 1 and IL.DB.mobPick and IL.DB.mobPick[segKey] then
         IL.DB.mobPick[segKey] = nil
+        if IL.DB.mobPickMap then IL.DB.mobPickMap[segKey] = nil end
+        if IL.DB.mobPickID then IL.DB.mobPickID[segKey] = nil end
         Notify("自定义第 1 步已取消选怪")
     end
 
@@ -675,12 +721,14 @@ end
 Nav.focusPoint = nil   -- { mapID, x, y, name, seg }
 
 -- 由具体点位设置焦点(x/y 为 0-100 地图百分比)
-function Nav.SetFocus(mapID, x, y, name, seg)
+function Nav.SetFocus(mapID, x, y, name, seg, mobHi, mobRoute, npcID)
+    if (seg or mobRoute) and not Nav.CanGuideMob(mobHi, seg, mapID, npcID) then return end
     Nav.marksHidden = false
     mapID = tonumber(mapID)
     x = tonumber(x); y = tonumber(y)
     if not mapID or not x or not y then return end
-    Nav.focusPoint = { mapID = mapID, x = x, y = y, name = name or "刷怪点", seg = seg }
+    Nav.focusPoint = { mapID = mapID, x = x, y = y, name = name or "刷怪点",
+        seg = seg, mobHi = mobHi, mobRoute = mobRoute, npcID = npcID }
     -- 若大地图此刻正开着,立即切图并刷新醒目标记
     if IL.WorldMap and IL.WorldMap.OnFocusChanged then
         IL.WorldMap.OnFocusChanged()
@@ -697,7 +745,7 @@ function Nav.SetFocusStep(seg, stepIndex, faction)
     if not mapID then return end
     local mapName = Nav.GetMapNameByID(mapID) or seg.map or "刷怪点"
     Nav.SetFocus(mapID, p.x, p.y,
-        string.format("%s - %s", mapName, p.name or ("怪点" .. i)), seg)
+        string.format("%s - %s", mapName, p.name or ("怪点" .. i)), seg, p.lvHi, nil, p.npcID)
 end
 
 function Nav.GetFocus()
@@ -714,9 +762,10 @@ end
 
 -- 取某步的有效点位:优先自定义点,其次段内配置
 function Nav.GetPoint(seg, stepIndex, faction)
-    local s = seg and type(seg.steps) == "table" and seg.steps[stepIndex] or nil
+    if not seg then return end
+    local s = type(seg.steps) == "table" and seg.steps[stepIndex] or nil
     local target = stepIndex == 1 and IL.Efficiency and IL.Efficiency.Get(seg)
-    if target then
+    if target and Nav.CanGuideMob(target.hi, seg, target.mapID, target.npcID) then
         return {mapID=target.mapID,x=target.x,y=target.y,lvLo=target.lo,lvHi=target.hi,
             name=IL.MobDisplayName(target.name,target.clientName) .. " " .. IL.MobLevelText(target.lo,target.hi),
             npcID=target.npcID, dynamic=true}
@@ -728,19 +777,20 @@ function Nav.GetPoint(seg, stepIndex, faction)
         local pick = segKey and IL.DB.mobPick[segKey]
         if pick and pick ~= "" then
             local mp = IL.Core.GetMobPoint and IL.Core.GetMobPoint(seg, pick)
-            if mp and mp.x and mp.y then
+            if mp and mp.x and mp.y and not mp.noPos and Nav.CanGuideMob(mp.hi, seg, mp.mapID, mp.npcID) then
                 return {
                     mapID = mp.mapID,
                     x = mp.x, y = mp.y,
                     mapName = (s and s.mapName) or (seg and (seg.mapName or seg.map)),
                     name = IL.MobDisplayName(mp.name, mp.clientName) .. " " .. IL.MobLevelText(mp.lo, mp.hi),
                     lvLo = mp.lo, lvHi = mp.hi,
+                    npcID = mp.npcID,
                     isMobPick = true,
                 }
             end
         end
     end
-    if IL.DB and IL.DB.customPoints then
+    if not HardcoreRoute(seg) and IL.DB and IL.DB.customPoints then
         local segKey = IL.Core.GetSegKey and IL.Core.GetSegKey(seg) or "?"
         local key = string.format("%s-%d", segKey, stepIndex)
         local cp = IL.DB.customPoints[key]
@@ -753,7 +803,7 @@ function Nav.GetPoint(seg, stepIndex, faction)
             }
         end
     end
-    if not s then return nil end
+    if not s or not Nav.CanGuideMob(s.lvHi, seg, s.mapID, s.npcID) then return nil end
     local mapID = s.mapID or Nav.ResolveMapID(s.mapName or (seg and seg.mapName))
     local x, y = s.x, s.y
     -- 路线表里的 1-31 级刷怪点存的是世界坐标(来自本服指南),进游戏后换算成地图百分比.
@@ -766,7 +816,7 @@ function Nav.GetPoint(seg, stepIndex, faction)
         end
     end
     return { mapID = mapID, mapName = s.mapName or (seg and seg.mapName),
-             x = x, y = y, name = s.name, lvLo = s.lvLo, lvHi = s.lvHi }
+             x = x, y = y, name = s.name, lvLo = s.lvLo, lvHi = s.lvHi, npcID = s.npcID }
 end
 
 -- ============================================================
@@ -788,16 +838,48 @@ local function AutoBlocked()
         or (IL.Efficiency and IL.Efficiency.InCombat())
 end
 
+local function FindAutoPoint(seg, index, faction)
+    for offset = 0, #seg.steps - 1 do
+        local i = (index + offset - 1) % #seg.steps + 1
+        local p = Nav.GetPoint(seg, i, faction)
+        if p and p.x and p.y then return p, i end
+        if not HardcoreRoute(seg) then return end
+    end
+end
+
+local function ClearUnsafeTarget()
+    if not HardcoreRoute() then return end
+    local function unsafe(point)
+        return point and (point.seg or point.mobRoute)
+            and not Nav.CanGuideMob(point.mobHi, point.seg, point.mapID, point.npcID)
+    end
+    local unsafeFocus = unsafe(Nav.GetFocus())
+    if unsafe(activePoint) or (not activePoint and unsafeFocus) then
+        Nav.StopAuto()
+        Nav.ClearHold()
+    end
+    if nativeWaypoint and unsafe(nativeWaypoint.point) then ClearAddonWaypoint() end
+    if unsafeFocus then Nav.ClearFocus() end
+end
+
+local function FailAutoStep()
+    Nav.StopAuto()
+    ClearAddonWaypoint()
+    return false
+end
+
 local function ApplyAutoStep(announce)
-    if not auto then return end
-    if AutoBlocked() then auto.refreshPending = true; return end
+    if not auto then return false end
+    if AutoBlocked() then auto.refreshPending = true; return true end
     auto.refreshPending = nil
+    auto.waitForWaypoint = nil
     local steps = auto.seg.steps or {}
     local n = #steps
-    if n == 0 then return end
+    if n == 0 then return FailAutoStep() end
     if auto.index > n then auto.index = 1 end
-    local p = Nav.GetPoint(auto.seg, auto.index, auto.faction)
-    if not p or not p.x or not p.y then return end
+    local p, index = FindAutoPoint(auto.seg, auto.index, auto.faction)
+    if not p then ClearUnsafeTarget(); return FailAutoStep() end
+    auto.index = index
     local mapID = p.mapID or Nav.ResolveMapID(p.mapName or auto.seg.mapName)
     local mapName = Nav.GetStepMapName(auto.seg, auto.index, auto.faction)
     local label = string.format("[%s] %d/%d. %s", mapName or "地图",
@@ -813,11 +895,18 @@ local function ApplyAutoStep(announce)
     elseif transfer then
         ShowTravelStep(transfer)
     else
-        Nav.GoTo({ name = label, mapID = mapID, x = p.x, y = p.y,
-            silent = not announce, seg = auto.seg, keepWaypoint = auto.keepWaypoint })
+        local ok, reason = Nav.GoTo({ name = label, mapID = mapID, x = p.x, y = p.y,
+            silent = not announce, seg = auto.seg, mobHi = p.lvHi, npcID = p.npcID,
+            keepWaypoint = true })
+        if not ok then
+            if reason ~= "playerWaypoint" then return FailAutoStep() end
+            auto.waitForWaypoint = true
+        end
     end
-    Nav.MarkTarget({ name = label, mapID = mapID, x = p.x, y = p.y, seg = auto.seg })
+    Nav.MarkTarget({ name = label, mapID = mapID, x = p.x, y = p.y, seg = auto.seg,
+        mobHi = p.lvHi, npcID = p.npcID })
     auto.tx, auto.ty, auto.tmap = p.x, p.y, mapID
+    return true
 end
 
 -- 路线页/屏幕面板点了"本段可打怪"的某一种:导航要立刻指向它的营地.
@@ -831,8 +920,7 @@ function Nav.OnMobPick(seg)
     if auto and auto.seg == seg then
         -- 自动导航正在跑:回到第 1 步,箭头/文字一起换(静默,别每次点选都刷聊天)
         auto.index = 1
-        ApplyAutoStep(false)
-        return true
+        return ApplyAutoStep(false)
     end
     return false
 end
@@ -842,15 +930,21 @@ function Nav.StartAuto(seg, faction, silent, resumeIndex)
         if not silent then Notify("副本内已暂停导航") end
         return false
     end
+    ClearUnsafeTarget()
     Nav.StopAuto()
     if not seg or type(seg.steps) ~= "table" or #seg.steps == 0 then
         if not silent then Notify("路线暂无怪点") end
         return false
     end
+    if HardcoreRoute(seg) and not FindAutoPoint(seg, resumeIndex or 1, faction) then
+        if not silent then Notify("一命模式暂无安全怪点") end
+        return false
+    end
     if not (C_Timer and C_Timer.NewTicker) then return false end
     manualHold, manualStep = nil, nil
-    auto = { seg = seg, faction = faction or "Horde", index = resumeIndex or 1, ticker = nil, keepWaypoint = resumeIndex ~= nil }
+    auto = { seg = seg, faction = faction or "Horde", index = resumeIndex or 1, ticker = nil }
     auto.ticker = C_Timer.NewTicker(0.5, function()
+        ClearUnsafeTarget()
         if not auto or AutoBlocked() then return end
         local flight = IL.Travel and IL.Travel.FlightHint()
         if flight then
@@ -861,7 +955,8 @@ function Nav.StartAuto(seg, faction, silent, resumeIndex)
             return
         end
         local currentMap = IL.Travel and IL.Travel.PlayerMap()
-        if auto.flight or auto.refreshPending or (currentMap and currentMap ~= auto.fromMap) then
+        if auto.flight or auto.refreshPending or (currentMap and currentMap ~= auto.fromMap)
+            or (auto.waitForWaypoint and not CurrentWaypoint()) then
             ApplyAutoStep(false)
             return
         end
@@ -897,13 +992,13 @@ function Nav.StartAuto(seg, faction, silent, resumeIndex)
     end)
     -- 先建 ticker 再画箭头:ApplyAutoStep 里 HBD/贴图任何一步抛错,
     -- 以前会留下"auto 非空但没有 ticker"的假运行状态(界面显示导航中,箭头不动)
-    local okStart = pcall(ApplyAutoStep, not silent)
+    local okStart, started = pcall(ApplyAutoStep, not silent)
     if not okStart then
         Nav.StopAuto()
         if not silent then Notify("自动导航未启动，请手动选择怪点") end
         return false
     end
-    return true
+    return started
 end
 
 function Nav.AdvanceAuto()
@@ -912,8 +1007,7 @@ function Nav.AdvanceAuto()
     if n == 0 then return false end
     auto.index = (auto.index or 1) + 1
     if auto.index > n then auto.index = 1 end
-    ApplyAutoStep(true)
-    return true
+    return ApplyAutoStep(true)
 end
 
 local function CancelAutoTicker()
@@ -948,6 +1042,7 @@ end
 
 function Nav.FollowActive(seg, faction)
     if IL.instancePaused or suspended then return false end
+    ClearUnsafeTarget()
     if IL.Efficiency and (IL.Efficiency.InCombat() or IL._levelTransition) then return false end
     if not (IL.DB and IL.DB.navFollow) then return false end
     if not seg then return false end
@@ -968,6 +1063,7 @@ function Nav.Init()
         if IL.instancePaused then return end
         local ok, err = pcall(function()
             if IL.Efficiency then IL.Efficiency.Tick() end
+            ClearUnsafeTarget()
             if not (IL.DB and IL.DB.navFollow) then return end
             local Core = IL.Core
             if not (Core and Core.GetActiveRoute and Core.GetPlayerState) then return end
@@ -1006,11 +1102,7 @@ function Nav.PauseForInstance()
     local hasPoint = ownsWaypoint or (arrow and arrow:IsShown() and arrowTarget)
     suspended = { auto = auto, point = hasPoint and activePoint, hold = manualHold, step = manualStep }
     Nav.StopAuto()
-    if wakeTicker then wakeTicker:Cancel(); wakeTicker = nil end
-    if ownsWaypoint and C_Map.ClearUserWaypoint then
-        pcall(C_Map.ClearUserWaypoint)
-    end
-    nativeWaypoint = nil
+    ClearAddonWaypoint()
 end
 
 function Nav.ResumeAfterInstance(seg, faction)
@@ -1019,7 +1111,8 @@ function Nav.ResumeAfterInstance(seg, faction)
     if state and state.point and not state.auto and (Nav.HasHold(seg) or not state.hold) then
         manualHold, manualStep = state.hold, state.step
         state.point.keepWaypoint = true
-        return Nav.GoTo(state.point)
+        if Nav.GoTo(state.point) then return true end
+        Nav.ClearHold()
     end
     if IL.DB and IL.DB.navFollow and seg and not Nav.HasHold(seg) then
         local index = state and state.auto and state.auto.seg == seg and state.auto.index or 1

@@ -285,20 +285,143 @@ local DEFAULTS = {
     scanOn = true,         -- 寻怪采集:自动记录遇到的怪(ID/名字/等级/坐标),默认开
 }
 
--- 存档迁移用:按「线路:段号」/「线路:段号-步号」只清指定线路的手工微调.
--- customPoints 的键是 "线路:段号-步号"(Nav.lua 里 string.format("%s-%d")),
--- campLv / mobPick / routeKey 是 "线路:段号" —— 两种都要认,否则会漏清.
-local function WipeRouteKeys(t, lines)
-    if type(t) ~= "table" then return end
-    for k in pairs(t) do
-        local line = nil
-        if type(k) == "string" then
-            line = k:match("^([%w_]+):%d+$") or k:match("^([%w_]+):%d+%-%d+$")
-        end
-        if line and lines[line] then t[k] = nil end
-    end
+-- 从 4.52.13 的 TOC 路线到 4.61.0 的同图、同等级段。
+-- 每项为 {新版段号, 原目标怪集合是否相同(1/0), 每个旧步骤对应的新版步骤号...}。
+-- 36–40 级旧营地只对应沿用原目标怪的 36–38 级段。0 表示旧步骤的地图和怪名
+-- 在新版中无法唯一对应，坐标留在旧设置归档，避免导航串到另一只怪。
+local ROUTE_V4_TO_V5 = {
+    HordeDurotar = {
+        {1,1,1,2,3,4}, {2,0,0}, {3,1,1}, {4,0,0}, {5,0,0},
+        {6,1,1}, {7,0,0}, {8,1,1}, {9,1,1}, {10,1,3},
+        {11,1,1}, {12,1,1}, {14,1,1}, {15,0,1}, {16,1,1},
+        {17,1,1}, {18,0,0},
+    },
+    HordeMulgore = {
+        {1,1,1,2,3,4}, {2,1,1,0,0}, {3,1,1}, {4,0,0}, {5,0,0},
+        {6,1,1}, {7,0,0}, {8,1,1}, {9,1,1}, {10,1,3},
+        {11,1,1}, {12,1,1}, {14,1,1}, {15,0,1}, {16,1,1},
+        {17,1,1}, {18,0,0},
+    },
+    HordeTirisfal = {
+        {1,1,1,2,3,4}, {2,1,1,2,3}, {3,1,1,0,0}, {4,1,1}, {5,1,1,2},
+        {6,1,1}, {7,1,1}, {8,1,1,2,3},
+    },
+    AllianceElwynn = {
+        {1,1,1,2,3,4}, {2,1,1,2}, {3,1,1}, {4,1,2}, {5,1,0},
+        {6,1,3}, {7,1,1}, {8,1,1}, {10,1,1}, {11,0,1},
+        {12,1,1}, {13,1,1}, {14,0,0},
+    },
+    AllianceLoch = {
+        {1,1,1,2,3,4}, {2,1}, {3,1,1}, {4,1,2}, {5,1,0},
+        {6,1,3}, {7,1,1}, {8,1,1}, {10,1,1}, {11,0,1},
+        {12,1,1}, {13,1,1}, {14,0,0},
+    },
+    AllianceTeldrassil = {
+        {1,1,1,2,3,4}, {2,1,1,0,0}, {3,1,1}, {4,1,2}, {5,1,0},
+        {6,1,3}, {7,1,1}, {8,1,1}, {10,1,1}, {11,0,1},
+        {12,1,1}, {13,1,1}, {14,0,0},
+    },
+    Shared = {
+        {1,1,1,2}, {2,1,1,2,3}, {3,1,1,2,3}, {4,1,1,2,3}, {5,1,1,2,3},
+        {6,1,1,2,3}, {7,1,0,0,3}, {8,1,1,2,3}, {9,1,0,2,0},
+    },
+}
+
+local ALLIANCE_ROUTE_V3 = { AllianceElwynn = true, AllianceLoch = true, AllianceTeldrassil = true }
+local ROUTE_EDIT_FIELDS = { "campLv", "customPoints", "mobPick", "mobPickMap", "mobPickID" }
+
+local function IsPositiveInteger(value)
+    return type(value) == "number" and value > 0 and value < math.huge and value % 1 == 0
 end
-IL.WipeRouteKeys = WipeRouteKeys   -- 测试钩子(mock2:迁移只清联盟)
+
+local function ValidRouteEdit(field, value)
+    if field == "mobPick" then return type(value) == "string" and value ~= "" end
+    if field == "mobPickMap" or field == "mobPickID" then return IsPositiveInteger(value) end
+    if type(value) ~= "table" then return false end
+    if field == "campLv" then
+        return IsPositiveInteger(value.lo) and IsPositiveInteger(value.hi) and value.lo <= value.hi
+            and IsPositiveInteger(value.n)
+    end
+    local x, y = value.x, value.y
+    return IsPositiveInteger(value.mapID) and type(x) == "number" and x >= 0 and x <= 100
+        and type(y) == "number" and y >= 0 and y <= 100
+        and (value.name == nil or type(value.name) == "string")
+        and (value.mapName == nil or type(value.mapName) == "string")
+end
+
+local function MigrateRouteKey(version, field, key)
+    if type(key) ~= "string" then return nil end
+    local line, index, step
+    if field == "customPoints" then
+        line, index, step = key:match("^([%w_]+):([1-9]%d*)%-([1-9]%d*)$")
+    else
+        line, index = key:match("^([%w_]+):([1-9]%d*)$")
+    end
+    if not line then return nil end
+    if line == "manual" or version == 5 then return key end
+    local route = ROUTE_V4_TO_V5[line]
+    if version < 3 or not route then return nil end
+    if version < 4 and ALLIANCE_ROUTE_V3[line] then return nil end
+
+    local target = route[tonumber(index)]
+    if not target then return nil end
+    local migratedKey = line .. ":" .. target[1]
+    if field == "customPoints" then
+        local newStep = target[2 + tonumber(step)]
+        if newStep and newStep > 0 then return migratedKey .. "-" .. newStep end
+        return nil
+    end
+    if field == "campLv" and target[2] == 0 then return nil end
+    return migratedKey
+end
+
+local function MigrateRouteEdits(db)
+    local version = tonumber(db.routeSegVer) or 0
+    if version < 0 or version == math.huge or version % 1 ~= 0 then version = 0 end
+    if version > 5 then return end
+
+    local function Archive(field, key, value)
+        local backups = db.routeEditsBeforeMerge
+        if type(backups) ~= "table" then backups = {}; db.routeEditsBeforeMerge = backups end
+        local backup = backups[version]
+        if type(backup) ~= "table" then backup = {}; backups[version] = backup end
+        if key ~= nil then
+            if type(backup[field]) ~= "table" then backup[field] = {} end
+            if backup[field][key] == nil then backup[field][key] = value end
+        elseif backup[field] == nil then
+            backup[field] = value
+        end
+    end
+
+    -- 重建键表，避免旧段和新版相邻段的键相同而相互覆盖。
+    for _, field in ipairs(ROUTE_EDIT_FIELDS) do
+        local edits = db[field]
+        if type(edits) == "table" then
+            local migrated = {}
+            local changed = version < 5
+            for key, value in pairs(edits) do
+                local newKey = ValidRouteEdit(field, value) and MigrateRouteKey(version, field, key)
+                if newKey then
+                    migrated[newKey] = value
+                else
+                    Archive(field, key, value)
+                    changed = true
+                end
+            end
+            if changed then db[field] = next(migrated) and migrated or nil end
+        elseif edits ~= nil then
+            Archive(field, nil, edits)
+            db[field] = nil
+        end
+    end
+    if db.routeKey ~= nil then
+        local newKey = MigrateRouteKey(version, "routeKey", db.routeKey)
+        if newKey == nil then Archive("routeKey", nil, db.routeKey) end
+        db.routeKey = newKey
+    end
+    if db.routeMode == "manual" and not db.routeKey then db.routeMode = "optimal" end
+    db.routeSegVer = 5
+end
 
 local function InitDB()
     if type(ILDB) ~= "table" then ILDB = {} end
@@ -339,39 +462,7 @@ local function InitDB()
         ILDB.noNativeMark = true
         ILDB.nativeMarkVer = 3
     end
-    -- v4.22.0:联盟三条线按作者坐标重排成 13 段(1-12 新手村 + 11 段共用);
-    -- v4.19.0:部落两条线从 8 段重排成 18 段(联盟也重排过),而
-    --   campLv / customPoints / mobPick 都是按「线路:段索引」存的:
-    --   段号一变,旧的怪级校准和自定义点位就会串到别的段(箭头指向上一版的图).
-    --   清掉只影响"手动微调",不影响路线本身.
-    if ILDB.routeSegVer ~= 4 then
-        local ver = tonumber(ILDB.routeSegVer) or 0
-        if ver < 3 then
-            -- 从 v4.19 之前升上来:部落段号也重排过,只能整组清
-            ILDB.campLv = nil
-            ILDB.customPoints = nil
-            ILDB.mobPick = nil
-            ILDB.routeKey = nil
-            if ILDB.routeMode == "manual" then ILDB.routeMode = "optimal" end
-        else
-            -- 3 -> 4 只重排了联盟三条线:按 "线路:段号" 只清这三条线的键,
-            -- 部落玩家的 campLv / 自定义点位原样保留
-            local AL = { AllianceElwynn = true, AllianceLoch = true, AllianceTeldrassil = true }
-            WipeRouteKeys(ILDB.campLv, AL)
-            WipeRouteKeys(ILDB.customPoints, AL)
-            WipeRouteKeys(ILDB.mobPick, AL)
-            -- routeKey 也是"线路:段号"(手动选段),段号重排后同样会指错
-            local rline = nil
-            if type(ILDB.routeKey) == "string" then
-                rline = ILDB.routeKey:match("^([%w_]+):%d+$") or nil
-            end
-            if rline and AL[rline] then
-                ILDB.routeKey = nil
-                if ILDB.routeMode == "manual" then ILDB.routeMode = "optimal" end
-            end
-        end
-        ILDB.routeSegVer = 4
-    end
+    MigrateRouteEdits(ILDB)
     -- v4.9.7 起默认用系统骷髅:存档里没有这个字段就是 false(开启原生)
     IL.noNativeMark = (ILDB.noNativeMark == true)
     -- 登录时读一次等级落进缓存(之后升级靠 PLAYER_LEVEL_UP 更新)
@@ -1018,6 +1109,14 @@ local HELP_ALL = {
     "  /il help             常用帮助 · 加 all 查看全部",
 }
 
+local function ApplyCommandRoute()
+    if IL.UI and IL.UI.ApplyCurrentRoute then
+        IL.UI.ApplyCurrentRoute(true)
+    elseif IL.HUD then
+        IL.HUD.Refresh()
+    end
+end
+
 SlashCmdList["INFINITELEVELING"] = function(msg)
     if not IL.DB then InitDB() end
     local cmd, rest = msg:match("^(%S+)%s*(.*)$")
@@ -1162,31 +1261,37 @@ SlashCmdList["INFINITELEVELING"] = function(msg)
         else
             local def = IL.Core.GetLineDef(arg)
             if not def then print("[纯打怪升级] 没有这条线路: " .. arg) return end
-            IL.DB.startLine = def.key
-            if def.faction ~= "All" then IL.DB.faction = def.faction end
-            IL.DB.routeMode = "optimal"; IL.DB.routeKey = nil; IL.DB.forceMap = nil
-            if IL.Nav and IL.Nav.ClearHold then IL.Nav.ClearHold() end
-            if IL.UI then IL.UI.Refresh() end
-            if IL.HUD then IL.HUD.Refresh() end
+            if def.hardcore then
+                if not IL.DB.faction then IL.Core.SyncIdentity() end
+                if def.faction ~= IL.DB.faction or not IL.Core.SetHardcore(true) then
+                    print("[纯打怪升级] 当前阵营无法选择这条一命路线")
+                    return
+                end
+            elseif def.gold then
+                if not IL.Core.SetGoldLine() then
+                    print("[纯打怪升级] 打钱路线数据未加载")
+                    return
+                end
+            else
+                IL.DB.startLine = def.key
+                if def.faction ~= "All" then IL.DB.faction = def.faction end
+                IL.Core.UseOptimalRoute()
+            end
+            ApplyCommandRoute()
             print(string.format("[纯打怪升级] 起手线已设为: %s", def.name))
         end
     elseif cmd == "beam" or cmd == "beamflip" then
         print("[纯打怪升级] 请跟随导航箭头 · /il run")
     elseif cmd == "optimal" or cmd == "best" then
-        -- 默认最优路线:1-60 一条完整链路(手动选图的状态一起清,否则 forceMap 会抢走)
-        IL.DB.routeMode = "optimal"; IL.DB.routeKey = nil; IL.DB.forceMap = nil
-        if IL.Nav and IL.Nav.ClearHold then IL.Nav.ClearHold() end
-        if IL.UI then IL.UI.Refresh() end
-        if IL.HUD then IL.HUD.Refresh() end
+        IL.Core.UseOptimalRoute()
+        ApplyCommandRoute()
         IL.Core.PrintPlan(IL.DB.faction)
     elseif cmd == "plan" then
         IL.Core.PrintPlan(IL.DB.faction)
     elseif cmd == "racereset" then
         local key, name = IL.Core.DetectRaceLine(true)
-        IL.DB.routeMode = "optimal"; IL.DB.routeKey = nil; IL.DB.forceMap = nil
-        if IL.Nav and IL.Nav.ClearHold then IL.Nav.ClearHold() end
-        if IL.UI then IL.UI.Refresh() end
-        if IL.HUD then IL.HUD.Refresh() end
+        IL.Core.UseOptimalRoute()
+        ApplyCommandRoute()
         print(string.format("[纯打怪升级] 已按种族重设起手线: %s", name or key or "未识别"))
     elseif cmd == "alt" then
         local seg = IL.UI.CurrentSeg and IL.UI.CurrentSeg() or nil
@@ -1213,11 +1318,9 @@ SlashCmdList["INFINITELEVELING"] = function(msg)
             else print("[纯打怪升级] 路线选择模块未加载") end
         end
     elseif cmd == "routeauto" then
-        if IL.UI.SetRouteAuto then IL.UI.SetRouteAuto()
+        if IL.UI and IL.UI.SetRouteAuto then IL.UI.SetRouteAuto()
         else
-            -- 以前设的是 "auto"(逐线挑段),和默认的 5 天计划("optimal")选段可能不同;
-            -- 现在统一回到 optimal,保证"恢复 5 天满级路线"名副其实
-            IL.DB.routeMode = "optimal"; IL.DB.routeKey = nil; IL.DB.forceMap = nil
+            IL.Core.UseOptimalRoute()
             print("[纯打怪升级] 已恢复 5 天满级路线")
         end
         print("[纯打怪升级] 路线:" .. (IL.Core.RouteModeName and IL.Core.RouteModeName(IL.DB) or "BL5天满级"))
@@ -1588,7 +1691,12 @@ SlashCmdList["INFINITELEVELING"] = function(msg)
             if id then
                 local cn = IL.NpcName and IL.NpcName(id) or nil
                 print("  客户端名: " .. tostring(cn or "客户端未返回名称"))
-                local hit, hitMap = IL.Data.NPC(id)
+                local mapID
+                if C_Map and C_Map.GetBestMapForUnit then
+                    local okMap, map = pcall(C_Map.GetBestMapForUnit, "player")
+                    if okMap and not IL.IsSecret(map) and type(map) == "number" and map > 0 then mapID = map end
+                end
+                local hit, hitMap = IL.Data.NPC(id, mapID)
                 if hit then
                     local mname = (IL.Nav and IL.Nav.GetMapNameByID and IL.Nav.GetMapNameByID(hitMap))
                         or tostring(hitMap)

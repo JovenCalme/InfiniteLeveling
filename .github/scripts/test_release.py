@@ -56,6 +56,18 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn(text, notes)
         self.assertEqual(Path(r.TOC).read_bytes(), self.toc)
 
+    def test_merged_schema_and_malformed_headers(self):
+        for header in (b"2", b"20", b"1junk", b"2\r\n## X-IL-Schema: 1"):
+            with self.subTest(header=header):
+                toc = self.toc.replace(b"Schema: 1", b"Schema: " + header)
+                Path(r.TOC).write_bytes(toc)
+                r.git("commit", "-qam", "Check packaged data schema")
+                if header == b"2":
+                    self.assertIn(b"## X-IL-Schema: 2", r.addon_files("v1.11.0")[r.TOC])
+                else:
+                    with self.assertRaisesRegex(ValueError, "TOC data"):
+                        r.addon_files("v1.11.0")
+
     def test_invalid_inputs(self):
         for tag in ("v1.0.0-rc1", "v01.2.3", "v1.0", "v1.2.3/other"):
             with self.assertRaises(ValueError):

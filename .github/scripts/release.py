@@ -47,7 +47,8 @@ def addon_files(tag):
         return subprocess.check_output(["git", "cat-file", "blob", tree[name]])
 
     toc, count = VERSION.subn(b"## Version: " + tag[1:].encode(), blob(TOC))
-    if count != 1 or b"## X-IL-Schema: 1" not in toc:
+    schemas = re.findall(rb"(?m)^## X-IL-Schema:[ \t]*([^\r\n]*)", toc)
+    if count != 1 or schemas not in ([b"1"], [b"2"]):
         raise ValueError("Invalid version header or missing TOC data")
     files = {TOC: toc}
     for line in toc.decode("utf-8-sig").splitlines():

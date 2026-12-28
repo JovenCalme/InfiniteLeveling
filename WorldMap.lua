@@ -28,6 +28,7 @@ local refreshTicker
 local campSig
 local campPins
 local mobPin              -- 玩家在"本段可打怪"里点选的那只怪(专属金色图钉)
+local spawnPins, spawnPinCount = {}, 0
 local preview, returnPanel
 local pendingMobMap       -- 点选时地图没开:记下怪在图几,下次打开直接切过去
 
@@ -181,6 +182,10 @@ local function RelayoutPins()
     end
     if focusPin and focusPin.cx then PlaceOnCanvas(focusPin, focusPin.cx, focusPin.cy) end
     if mobPin and mobPin.cx then PlaceOnCanvas(mobPin, mobPin.cx, mobPin.cy) end
+    for i = 1, spawnPinCount do
+        local pin = spawnPins[i]
+        PlaceOnCanvas(pin, pin.cx, pin.cy)
+    end
     for _, p in ipairs(campPins) do
         if p.cx then PlaceOnCanvas(p, p.cx, p.cy) end
     end
@@ -469,14 +474,17 @@ local function RefreshPins()
     end
     local faction = IL.DB and IL.DB.faction
     local autoStep = IL.Nav and IL.Nav.GetAutoStep and IL.Nav.GetAutoStep() or nil
-    -- 签名里必须带上"点了哪只怪":点选只改 IL.DB.mobPick,第 1 步坐标跟着变,
-    -- 不带 mobPick 的话签名不变 -> 地图把旧图钉当成"不用重画",M 地图永远不动
     local segKey = (IL.Core.GetSegKey and IL.Core.GetSegKey(seg)) or "?"
-    local pickName = (IL.DB and IL.DB.mobPick and IL.DB.mobPick[segKey]) or ""
-    local target = IL.Efficiency and IL.Efficiency.Get(seg)
-    if target then pickName = table.concat({target.npcID,target.x,target.y}, ":") end
-    local sig = string.format("%s|%s|%s|%s|%s", tostring(HostMapID()),
-        tostring(segKey), tostring(autoStep), tostring(#seg.steps), tostring(pickName))
+    local keys = {tostring(HostMapID()), segKey, tostring(autoStep)}
+    local points = {}
+    for i = 1, math.min(#seg.steps, 4) do
+        local p = IL.Nav.GetPoint(seg, i, faction)
+        if p and p.mapID and type(p.x) == "number" and type(p.y) == "number" then
+            points[i] = p
+            keys[#keys + 1] = table.concat({i, p.mapID, p.x, p.y, p.name or ""}, ":")
+        end
+    end
+    local sig = table.concat(keys, "|")
     if sig == pinSig and #stepPins > 0 then
         RelayoutPins()          -- 只是平移/缩放变化,重新定位即可,避免闪烁
         return
@@ -485,8 +493,8 @@ local function RefreshPins()
     ClearStepPins()
 
     for i = 1, math.min(#seg.steps, 4) do
-        local p = IL.Nav.GetPoint and IL.Nav.GetPoint(seg, i, faction) or nil
-        if p and p.mapID and type(p.x) == "number" then
+        local p = points[i]
+        if p then
             local cx, cy = WM.ToCanvas(p.x, p.y, p.mapID)
             if cx and cx > -0.6 and cx < 1.6 and cy > -0.6 and cy < 1.6 then
                 local isCur = (autoStep == i)
@@ -603,6 +611,13 @@ end
 local mobPinKey = nil
 
 local function ClearMobPin()
+    for i = 1, spawnPinCount do
+        local pin = spawnPins[i]
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+        pin:Hide()
+        pin.point = nil
+    end
+    spawnPinCount = 0
     if mobPin then
         pcall(function() mobPin:Hide() end)
         if mobPin.glow then pcall(function() mobPin.glow:Hide() end) end
@@ -619,13 +634,60 @@ local function CurrentMobPick()
     if not seg then return nil end
     local key = IL.Core and IL.Core.GetSegKey and IL.Core.GetSegKey(seg) or nil
     if not key then return nil end
-    local target = IL.Efficiency and IL.Efficiency.Get(seg)
-    if target then return target, IL.MobDisplayName(target.name,target.clientName) end
     local pick = IL.DB and IL.DB.mobPick and IL.DB.mobPick[key] or nil
-    if not pick or pick == "" then return nil end
-    local mp = IL.Core.GetMobPoint and IL.Core.GetMobPoint(seg, pick) or nil
-    if not mp or not mp.x or not mp.y or mp.noPos then return nil end
-    return mp, pick
+    if pick and pick ~= "" then
+        local mp = IL.Core.GetMobPoint and IL.Core.GetMobPoint(seg, pick)
+        if mp and mp.x and mp.y and not mp.noPos then return mp, pick, true end
+        return nil
+    end
+    local target = IL.Efficiency and IL.Efficiency.Get(seg)
+    if target and IL.Nav.CanGuideMob(target.hi, seg, target.mapID, target.npcID) then
+        return target, IL.MobDisplayName(target.name, target.clientName)
+    end
+end
+
+local function NavigateMobPin(self)
+    if self.point and not (InCombatLockdown and InCombatLockdown()) then
+        IL.Nav.GoToCamp(IL.UI.CurrentSeg(), self.point)
+    end
+end
+
+local function ShowSpawnPins(mp, title, spawns)
+    if not spawns or #spawns == 0 or (#spawns == 2 and spawns[1] == mp.x and spawns[2] == mp.y) then return end
+    -- 只为当前选中的怪加载图钉。切换时复用按钮，避免地图画布累积隐藏框体。
+    for i = 1, #spawns - 1, 2 do
+        local x, y = spawns[i], spawns[i + 1]
+        local index = spawnPinCount + 1
+        local pin = spawnPins[index]
+        if not pin then
+            pin = CreateFrame("Button", nil, Canvas())
+            pin:SetSize(7, 7)
+            pin.pinIndex = 8
+            local mark = pin:CreateTexture(nil, "ARTWORK")
+            mark:SetAllPoints()
+            mark:SetColorTexture(1, .82, .30, .85)
+            pin:SetScript("OnEnter", function(self)
+                if not IL.TipOK() then return end
+                local p = self.point
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:ClearLines()
+                GameTooltip:AddLine(p.name)
+                GameTooltip:AddLine(string.format("刷点 %.1f, %.1f", p.x, p.y))
+                GameTooltip:Show()
+            end)
+            pin:SetScript("OnLeave", function()
+                if IL.TipOK() then GameTooltip:Hide() end
+            end)
+            pin:SetScript("OnClick", NavigateMobPin)
+            spawnPins[index] = pin
+        end
+        if PlaceOnCanvas(pin, x / 100, y / 100) then
+            pin.point = { mapID = mp.mapID, x = x, y = y, name = title,
+                mobRoute = true, mobHi = mp.hi, npcID = mp.npcID, keepWaypoint = true }
+            pin:Show()
+            spawnPinCount = index
+        end
+    end
 end
 
 function WM.RefreshMobPin()
@@ -635,29 +697,36 @@ function WM.RefreshMobPin()
         ClearMobPin()
         return
     end
-    local mp, pick
+    local mp, pick, showSpawns
     if preview then
         mp, pick = preview, preview.name
+        showSpawns = true
     else
-        mp, pick = CurrentMobPick()
+        mp, pick, showSpawns = CurrentMobPick()
     end
-    if not mp then
+    if not mp or not IL.Nav.CanGuideMob(mp.hi, nil, mp.mapID, mp.npcID) then
         ClearMobPin()
         return
     end
+    local canvas = Canvas()
+    if not canvas or (canvas:GetWidth() or 0) <= 1 or (canvas:GetHeight() or 0) <= 1 then return end
     local cx, cy = WM.ToCanvas(mp.x, mp.y, mp.mapID)
     if not cx then
         ClearMobPin()
         return
     end
-    -- 同一只怪:只挪位置,不重建
-    local key = table.concat({pick, mp.mapID, mp.x, mp.y}, "|")
+    local host = HostMapID()
+    local spawns = showSpawns and host == mp.mapID and IL.Core.GetMobSpawns(mp)
+    local personal = spawns and mp.pts and "personal:" .. table.concat(spawns, ":") or ""
+    local key = table.concat({pick, mp.mapID, mp.x, mp.y, mp.npcID or "", mp.lo or "", mp.hi or "",
+        host or "", tostring(showSpawns), personal}, "|")
     if mobPin and mobPinKey == key then
         if PlaceOnCanvas(mobPin, cx, cy) then mobPin:Show() else mobPin:Hide() end
         return
     end
     ClearMobPin()
     local title = IL.MobDisplayName(IL.Clean(pick), mp.clientName) .. "  " .. IL.MobLevelText(mp.lo, mp.hi)
+    ShowSpawnPins(mp, title, spawns)
     mobPin = NewPin(40, 62, { 1, 0.82, 0.30 }, "!")     -- 琥珀金,比路线图钉大一圈
     mobPin.pinIndex = 10  -- 路线点之上，当前导航目标之下
     mobPin.tipTitle = title
@@ -665,11 +734,9 @@ function WM.RefreshMobPin()
         IL.Clean((IL.Nav.GetMapNameByID and IL.Nav.GetMapNameByID(mp.mapID)) or "?"),
         mp.x, mp.y, mp.n or 0)
     mobPin.tipHint = "点击导航到这只怪"
-    mobPin:SetScript("OnClick", function()
-        if IL.Nav and IL.Nav.GoTo then
-            IL.Nav.GoTo({ mapID = mp.mapID, x = mp.x, y = mp.y, name = title })
-        end
-    end)
+    mobPin.point = { mapID = mp.mapID, x = mp.x, y = mp.y, name = title,
+        mobRoute = true, mobHi = mp.hi, npcID = mp.npcID, keepWaypoint = true }
+    mobPin:SetScript("OnClick", NavigateMobPin)
     mobPinKey = key
     if PlaceOnCanvas(mobPin, cx, cy) then
         mobPin:Show()
@@ -737,6 +804,10 @@ local function TrackMapPan()
     if refreshTicker then return end
     refreshTicker = C_Timer.NewTicker(0.4, function()
         if not WorldMapFrame:IsShown() then return end
+        if IL.Core.IsHardcore() then
+            RefreshPins()
+            WM.RefreshMobPin()
+        end
         RelayoutPins()
         if zoneList and zoneList:IsShown() and zoneList.playerLevel ~= IL.PlayerLevel() then
             UpdateInfoBar(HostMapID())
@@ -1001,6 +1072,7 @@ function WM.OpenPreview(point)
         returnPanel = IL_MainFrame
         returnPanel:Hide()
     end
+    TrackMapPan()
     RefreshAll()
     C_Timer.After(0.25, function()
         if preview == point then RefreshAll() end
@@ -1130,9 +1202,24 @@ function WM.PickCamp(mapID, camp)
         return false
     end
     local seg = IL.UI and IL.UI.CurrentSeg and IL.UI.CurrentSeg()
+    local hi, npcID = camp[7] or camp[3], nil
+    if IL.Core.IsHardcore() then
+        for _, row in ipairs(IL.ZoneData.ALL[mapID] or {}) do
+            if row[3] == camp[5] then
+                if npcID then npcID = nil; break end
+                npcID = row[7]
+                hi = math.max(hi, row[2])
+            end
+        end
+        if not npcID or not IL.Nav.CanGuideMob(hi, seg, mapID, npcID) then
+            Notify("一命模式下，无法确认这处营地符合等级要求")
+            return false
+        end
+    end
     local label = string.format("[%s] %s %s", IL.ZoneData.GetName(mapID) or "营地",
         IL.MobDisplayName(camp[5]), IL.MobLevelText(camp[6] or camp[3], camp[7] or camp[3]))
-    local point = {mapID=mapID, x=camp[1], y=camp[2], name=label, keepWaypoint=true, silent=true}
+    local point = {mapID=mapID, x=camp[1], y=camp[2], name=label, keepWaypoint=true, silent=true,
+        mobRoute=true, mobHi=hi, npcID=npcID}
     if not IL.Nav.GoToCamp(seg, point) then
         Notify("无法导航到这处营地")
         return false
@@ -1243,7 +1330,7 @@ local function CampRow(f, index)
     return row
 end
 
--- 只判断代表怪物。实测有类型时才采信剥皮位，否则按怪物库判定。
+-- 只判断代表怪物。采集或导入记录有类型时采用剥皮位，否则按怪物库判定。
 local function CampSkinFlags(map)
     local scan = IL.ZoneData.SCAN and IL.ZoneData.SCAN[map]
     local flags = {}

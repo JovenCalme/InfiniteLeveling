@@ -23,6 +23,8 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 「5天满级」是路线名称，实际用时取决于装备和刷怪节奏。
 
+主分支新增人形怪打钱线和一命路线。一命模式从 6 级开始，只推荐已知最高等级比角色低至少 4 级的怪物。点击怪物列表中的点数可在地图上预览刷点。
+
 ### 安装与更新
 
 1. 退出游戏，下载最新版 [InfiniteLeveling.zip][package]。也可在[最新发布页][latest]的 **Assets** 下下载同名安装包。
@@ -41,6 +43,8 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 - **Review each level.** Check kill counts and time spent fighting by level. Outdoor tracking and navigation pause in instances.
 
 “5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies with gear and pace.
+
+The main branch adds humanoid gold farming and Hardcore routes. Starting at level 6, Hardcore mode recommends mobs whose known maximum level is at least four levels below yours. Click the spawn count in the mob list to preview locations on the map.
 
 ### Install or update
 
@@ -71,6 +75,7 @@ Captured in the Forever client. Select an image to view it at full size.
 | --- | --- | --- |
 | `/il` | 打开或关闭主面板 | Toggle the main panel |
 | `/il hud` | 显示或隐藏升级追踪 | Toggle the leveling HUD |
+| `/il routes` | 选择普通、打钱或一命路线 | Choose a standard, gold farming or Hardcore route |
 | `/il optimal` | 恢复推荐路线 | Return to the recommended route |
 | `/il run` · `/il stop` | 开始或停止导航 | Start or stop navigation |
 | `/il learn` | 自动学习每只怪的经验 | Learn XP from recent kills |

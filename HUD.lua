@@ -1041,8 +1041,13 @@ function HUD.Refresh()
         end
         Summary("state", travel or ((seg.map or "刷怪区域") .. bandTxt))
     else
-        Summary("state", "暂无推荐区域")
-        texts.line:SetText("")
+        local hardcore = IL.Core.IsHardcore(db)
+        local message = "暂无推荐区域"
+        if hardcore then
+            message = state.level < 6 and "6 级起提供安全怪点" or "暂无安全怪点"
+        end
+        Summary("state", message)
+        texts.line:SetText(hardcore and "一命模式" or "")
     end
 
     local skin = IL.Skin and IL.Skin.Get()

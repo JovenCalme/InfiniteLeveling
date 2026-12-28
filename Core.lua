@@ -226,10 +226,40 @@ function Core.PlanName(faction)
     return (faction == "Alliance") and "联盟5天满级" or "部落5天满级"
 end
 
--- 路线模式显示名:非手动时就是 5 天计划名
+function Core.IsHardcore(db)
+    db = db or IL.DB
+    return db ~= nil and db.hardcore == true
+end
+
+function Core.HardcoreSafe(hi, level)
+    hi, level = tonumber(hi), tonumber(level)
+    return hi ~= nil and hi > 0 and level ~= nil and level >= 6 and hi <= level - 4
+end
+
+local function HardcoreLineKey(faction)
+    return faction == "Alliance" and "HardcoreAlliance" or "HardcoreHorde"
+end
+
+function Core.HardcoreSegSafe(seg, level, db)
+    if not seg.hardcore or not Core.HardcoreSafe(seg.mobHi, level) then return false end
+    local key = Core.GetSegKey(seg)
+    local range = key and db and db.campLv and db.campLv[key]
+    return not range or not range.hi or Core.HardcoreSafe(range.hi, level)
+end
+
+local function UsesGoldLine(db)
+    return db.startLine == "GoldHumanoid" and db.routeMode ~= "map"
+end
+
 function Core.RouteModeName(db)
     db = db or IL.DB or {}
+    if Core.IsHardcore(db) then return "一命模式" end
     if db.routeMode == "map" or (db.forceMap and not db.routeKey) then return "手动选图" end
+    if db.routeMode == "manual" then
+        local line = Core.ParseRouteKey(db.routeKey)
+        return line == "GoldHumanoid" and "人形怪打钱线" or "手动选段"
+    end
+    if UsesGoldLine(db) then return "人形怪打钱线" end
     return Core.PlanName(db.faction)
 end
 
@@ -245,18 +275,38 @@ function Core.GetLineSegs(key)
 end
 
 -- 某阵营可用的线路(含两阵营通用的 31-60 段)
-function Core.GetLines(faction)
+function Core.GetLines(faction, db)
+    db = db or IL.DB or {}
+    faction = faction or db.faction
+    local special
+    if Core.IsHardcore(db) then
+        special = HardcoreLineKey(faction)
+    elseif UsesGoldLine(db) then
+        special = "GoldHumanoid"
+    end
     local out = {}
     for _, l in ipairs(IL.RouteLines or {}) do
-        if l.faction == "All" or l.faction == faction then out[#out + 1] = l end
+        if l.key == special or (not special and not l.hardcore and not l.gold
+            and (l.faction == "All" or l.faction == faction)) then
+            out[#out + 1] = l
+        end
     end
     return out
 end
 
--- 取候选线路：1-12 级只在本种族起手线里挑（避免 1 级被推荐到另一块大陆）
+local function RaceStarter(faction)
+    local _, _, key = Core.GetRaceInfo()
+    local def = key and Core.GetLineDef(key)
+    if def and (not faction or def.faction == faction) then return def end
+    return Core.GetLineDef(faction == "Alliance" and "AllianceElwynn" or "HordeDurotar")
+end
+
 local function CandidateLines(level, faction, db)
     db = db or IL.DB
-    local lines = Core.GetLines(faction)
+    local lines = Core.GetLines(faction, db)
+    if not Core.IsHardcore(db) and db and db.startLine == "Shared" then
+        return {level <= 30 and RaceStarter(faction or db.faction) or Core.GetLineDef("Shared")}
+    end
     if level <= 12 and db and db.startLine then
         local out = {}
         for _, l in ipairs(lines) do
@@ -270,15 +320,18 @@ end
 -- 按"怪级贴合度 + 起手线"给所有可用路线段排序
 function Core.RankRoutes(level, faction, db)
     db = db or IL.DB
+    local hardcore = Core.IsHardcore(db)
     local out = {}
     for _, line in ipairs(CandidateLines(level, faction, db)) do
         local segs = Core.GetLineSegs(line.key)
         for i, seg in ipairs(segs) do
-            out[#out + 1] = {
-                seg = seg, index = i, lineKey = line.key, lineName = line.name,
-                listName = line.key, line = line,
-                score = Core.ScoreSeg(seg, level, line.key),
-            }
+            if not hardcore or (level >= seg.minL and level <= seg.maxL and Core.HardcoreSegSafe(seg, level, db)) then
+                out[#out + 1] = {
+                    seg = seg, index = i, lineKey = line.key, lineName = line.name,
+                    listName = line.key, line = line,
+                    score = Core.ScoreSeg(seg, level, line.key),
+                }
+            end
         end
     end
     sort(out, function(a, b)
@@ -298,6 +351,7 @@ end
 -- 根据等级/阵营取当前推荐路线段(只在该等级的可用段里挑怪级最贴合的)
 function Core.GetRoute(level, faction, db)
     db = db or IL.DB
+    if Core.IsHardcore(db) then return Core.GetOptimalRoute(level, faction, db) end
     local best, bestIdx, bestList, bestScore
     for _, line in ipairs(CandidateLines(level, faction, db)) do
         local segs = Core.GetLineSegs(line.key)
@@ -550,7 +604,7 @@ function Core.FindSegOnMap(mapID, level, faction)
     local target = ZD and ZD.GetName and ZD.GetName(mapID) or nil
     local best, bestGap
     local function scan(fac)
-        local lines = Core.GetLines(fac)
+        local lines = Core.GetLines(fac, {})
         for li = 1, #(lines or {}) do
             local segs = Core.GetLineSegs(lines[li].key)
             for i = 1, #(segs or {}) do
@@ -611,20 +665,77 @@ function Core.SegRisk(seg, faction)
     return ZD.RiskOf(mid, faction)
 end
 
+local function ResetRouteSelection(db)
+    db.routeMode = "optimal"
+    db.routeKey = nil
+    db.forceMap = nil
+    Core.ClearMobCache()
+    if IL.Nav and IL.Nav.ClearHold then IL.Nav.ClearHold() end
+end
+
+local function IsOrdinaryLine(key, faction)
+    local def = Core.GetLineDef(key)
+    return def and not def.gold and not def.hardcore
+        and (def.faction == "All" or not faction or def.faction == faction)
+end
+
+local function RestoreOrdinaryLine(db)
+    local saved = db.ordinaryStartLine
+    db.ordinaryStartLine = nil
+    if IsOrdinaryLine(db.startLine, db.faction) then return end
+    if db.startLine == "GoldHumanoid" and IsOrdinaryLine(saved, db.faction) then
+        db.startLine = saved
+        return
+    end
+    db.startLine = RaceStarter(db.faction).key
+end
+
 function Core.UseOptimalRoute()
-    IL.DB.routeMode = "optimal"
-    IL.DB.routeKey = nil
-    IL.DB.forceMap = nil
+    IL.DB = IL.DB or {}
+    RestoreOrdinaryLine(IL.DB)
+    IL.DB.hardcore = false
+    ResetRouteSelection(IL.DB)
+    return IL.DB.startLine
+end
+
+function Core.SetGoldLine()
+    if #Core.GetLineSegs("GoldHumanoid") == 0 then return false end
+    IL.DB = IL.DB or {}
+    if IL.DB.startLine ~= "GoldHumanoid" then
+        RestoreOrdinaryLine(IL.DB)
+        IL.DB.ordinaryStartLine = IL.DB.startLine
+    end
+    IL.DB.startLine = "GoldHumanoid"
+    IL.DB.hardcore = false
+    ResetRouteSelection(IL.DB)
+    return true
+end
+
+function Core.SetHardcore(on)
+    if not on then
+        Core.UseOptimalRoute()
+        return true
+    end
+    IL.DB = IL.DB or {}
+    if #Core.GetLineSegs(HardcoreLineKey(IL.DB.faction)) == 0 then return false end
+    RestoreOrdinaryLine(IL.DB)
+    IL.DB.hardcore = true
+    ResetRouteSelection(IL.DB)
+    return true
 end
 
 function Core.GetActiveRoute(level, faction, db)
     db = db or IL.DB
+    if Core.IsHardcore(db) then
+        local seg, index, plan = Core.GetOptimalRoute(level, faction, db)
+        return seg, index, plan, false, Core.SegRisk(seg, faction)
+    end
     local seg, idx, list, isManual
     -- 自己选地图:优先按指定地图找段
     if db and db.forceMap then
         -- 同张图可有多个升级段，只接受当前阵营方案内与地图相符的段。
         if db.routeMode == "optimal" and db.routeKey then
-            local plan = Core.BuildOptimalPlan(faction)
+            local plan = Core.BuildOptimalPlan(faction, db)
             for i, candidate in ipairs(plan) do
                 local step = candidate.steps and candidate.steps[1]
                 if (candidate.mapID or (step and step.mapID)) == db.forceMap and Core.GetSegKey(candidate) == db.routeKey then
@@ -638,7 +749,7 @@ function Core.GetActiveRoute(level, faction, db)
         end
     end
     if db and db.routeMode == "optimal" then
-        local oseg, oidx, olist = Core.GetOptimalRoute(level, faction)
+        local oseg, oidx, olist = Core.GetOptimalRoute(level, faction, db)
         if oseg and IL.Efficiency and IL.Efficiency.RouteIndex and db==IL.DB then
             oidx=IL.Efficiency.RouteIndex(olist,oidx,level)
             oseg=olist[oidx]
@@ -647,7 +758,7 @@ function Core.GetActiveRoute(level, faction, db)
     end
     if not seg and db and db.routeMode == "manual" and db.routeKey then
         local s2, i2, l2 = Core.GetRouteByKey(db.routeKey)
-        if s2 then seg, idx, list, isManual = s2, i2, l2, true end
+        if s2 and not s2.hardcore then seg, idx, list, isManual = s2, i2, l2, true end
     end
     if not seg then
         local s3, i3, l3 = Core.GetRoute(level, faction, db)
@@ -737,6 +848,49 @@ local function ReadTargetName()
     end
 end
 
+local function StepNameTail(name)
+    if type(name) ~= "string" then return "" end
+    local tail = name:match("^.-%-%s*(.+)$") or name
+    return tail:match("^%s*(.-)%s*$")
+end
+
+local function MatchesPick(mob, name, mapID, npcID)
+    if not name or (mapID and mob.mapID ~= mapID) then return false end
+    if npcID then return mob.npcID == npcID end
+    return mob.name == name or mob.clientName == name
+end
+
+local function PersonalPoints(mapID)
+    local maps = IL.DB and IL.DB.mobPts
+    local points = type(maps) == "table" and maps[mapID]
+    if type(points) == "table" then return points end
+end
+
+local function ValidPoint(pt)
+    return type(pt) == "table" and type(pt[1]) == "number" and pt[1] > 0 and pt[1] <= 100
+        and type(pt[2]) == "number" and pt[2] > 0 and pt[2] <= 100
+end
+
+function Core.HardcoreMobSafe(mob, level)
+    if not mob or not Core.HardcoreSafe(mob.hi, level) then return false end
+    local name = mob.name
+    if not name and mob.npcID and IL.Data then
+        local row, map = IL.Data.NPC(mob.npcID, mob.mapID)
+        if row and map == mob.mapID then
+            if not Core.HardcoreSafe(row[2], level) then return false end
+            name = row[3]
+        end
+    end
+    local points = PersonalPoints(mob.mapID)
+    local pt = points and (points[mob.npcID] or points[name])
+    if type(pt) == "table" and (pt[4] or pt[3]) and not Core.HardcoreSafe(pt[4] or pt[3], level) then return false end
+    local scan = type(ILRDB) == "table" and ILRDB.scan
+    local maps = type(scan) == "table" and scan.maps
+    local entry = type(maps) == "table" and maps[mob.mapID]
+    local observed = type(entry) == "table" and type(entry.mobs) == "table" and entry.mobs[mob.npcID]
+    return type(observed) ~= "table" or not observed.hi or Core.HardcoreSafe(observed.hi, level)
+end
+
 -- 本段等级范围内所有可打怪种(按刷点数从多到少)
 function Core.GetSegMobs(seg, scope)
     if not seg then return {} end
@@ -747,21 +901,29 @@ function Core.GetSegMobs(seg, scope)
     local plv = (IL.PlayerLevel and IL.PlayerLevel())
         or (IL.APINum and IL.APINum(UnitLevel, "player"))
         or tonumber(seg.minL) or 1
+    local hardcore = seg.hardcore or Core.IsHardcore()
+    if hardcore and plv < 6 then return {} end
 
     -- 缓存必须带玩家等级:颜色和排序都是按当前等级算的,
     -- 不带等级的话升一级后列表还是旧颜色(电角蜥蜴 22 级黄、23 级该绿,却一直不变)
     -- 也带上目标怪的名字/等级:选中一只怪时那一行要按它的真实等级判色
-    local tName, tLv
+    local tName, tLv, tId
     if HasTarget() then
         local name = ReadTargetName()
         local level = name and IL.APINum(UnitLevel, "target")
-        if level and level > 0 then tName, tLv = name, level end
+        if level and level > 0 then
+            tName, tLv = name, level
+            if hardcore and IL.NpcIdOf then tId = IL.NpcIdOf("target") end
+        end
     end
 
-    local key = (Core.GetSegKey(seg) or tostring(seg))
+    local segKey, _, lineKey = Core.GetSegKey(seg)
+    local gold = lineKey == "GoldHumanoid"
+    local key = (segKey or tostring(seg))
         .. "|" .. tostring(scope) .. "|L" .. tostring(plv)
         .. "|T" .. tostring(tName) .. ":" .. tostring(tLv)
-    if mobCache[key] then return mobCache[key] end
+    -- 一命列表立即响应扫描器记录的新最高怪级。
+    if not hardcore and mobCache[key] then return mobCache[key] end
 
     -- 判色:默认用 DB 里的最低等级;如果某只怪正好是你的当前目标,
     -- 就用它的真实等级(和游戏里 tooltip/姓名板看到的是同一只、同一级)
@@ -782,17 +944,27 @@ function Core.GetSegMobs(seg, scope)
     -- 丹莫罗(1426)这类"QuestieDB 没有刷新点、但 ZD.ALL 有怪名"的图会被整段跳过,
     -- 结果 1 级侏儒拿到的段列出 0 种怪. 改成只要知道地图就进,营地库只当兜底.
     local camps = (ZD and ZD.CAMPS and mapID and ZD.CAMPS[mapID]) or {}
-    if mapID then
+    if mapID and ZD then
         local minL = tonumber(seg.minL) or 0
         local maxL = tonumber(seg.maxL) or 0
         local seen = {}
         local seenId = {}      -- 同 ID 只收一次(实测改名后名字会变,不能只按名字去重)
+        local steps, knownHigh, knownHighId = {}, {}, {}
+        for _, step in ipairs(seg.steps or {}) do
+            if not step.mapID or step.mapID == mapID then
+                local name = StepNameTail(step.name)
+                if name ~= "" then steps[name] = true end
+            end
+        end
+        local function InScope(name, lo, hi, originalName)
+            return scope == "map" or steps[name] or (originalName and steps[originalName])
+                or (lo and hi and hi >= minL and lo <= maxL)
+        end
         -- ① 全量怪物库(ZD.ALL):一张图里所有可打怪种,带各自的刷点质心.
         --    以前只收每个营地聚类的"代表怪"(刷点最多的那只),同簇的其它怪全被丢掉,
         --    结果贫瘠之地只显示 33 种,而 QuestieDB 里这张图有 90+ 种.
         local allData = ZD.ALL and ZD.ALL[mapID]
-        -- 玩家实测表(ZD.SCAN,从 TOC 按地图读取):同一个 NPCID 命中时,
-        -- 等级 / 名字 / 类型 / 是否可剥皮 / 坐标全部改用实测值(作者自己打怪采的).
+        -- 内置刷点表包含服务端数据及历史采集字段，按地图和 NPC ID 匹配。
         local scanEntry = ZD.SCAN and ZD.SCAN[mapID]
         local scanData = scanEntry and scanEntry.mobs
         if allData then
@@ -809,7 +981,9 @@ function Core.GetSegMobs(seg, scope)
                 local sc0 = (scanData and id0) and scanData[id0] or nil
                 if sc0 then
                     lo0 = tonumber(sc0[1]) or lo0
-                    hi0 = tonumber(sc0[2]) or hi0
+                    local scanHi = tonumber(sc0[2])
+                    if hardcore and hi0 and scanHi then hi0 = math.max(hi0, scanHi)
+                    else hi0 = scanHi or hi0 end
                     if type(sc0[3]) == "string" and sc0[3] ~= "" then nm0 = sc0[3] end
                     local sx, sy = tonumber(sc0[7]), tonumber(sc0[8])
                     if sx and sy and sx > 0 and sy > 0 then
@@ -819,13 +993,17 @@ function Core.GetSegMobs(seg, scope)
                     end
                 end
                 if lo0 and hi0 and nm0 and nm0 ~= "" then
-                    local in0 = (scope == "map") or (hi0 >= minL and lo0 <= maxL)
+                    if hardcore then
+                        knownHigh[nm0] = math.max(knownHigh[nm0] or 0, hi0)
+                        knownHigh[e[3]] = math.max(knownHigh[e[3]] or 0, hi0)
+                        if id0 then knownHighId[id0] = hi0 end
+                    end
                     local skip0 = IL.DB and IL.DB.mobSkip and IL.DB.mobSkip[nm0]
                     -- 去重口径:有 NPCID 就只按 ID 去重,没有 ID 才按名字.
                     --   以前两个条件同时用,导致"同名不同 ID"被悄悄丢掉
                     --   (现网实例:邪鳍先知 1544/250282、Plague Zombie 30028/30029)
                     local dup = (id0 and seenId[id0]) or ((not id0) and seen[nm0])
-                    if in0 and not skip0 and not dup
+                    if InScope(nm0, lo0, hi0, e[3]) and not skip0 and not dup
                         and not (MT0 and MT0.IsCritter and MT0.IsCritter(nm0)) then
                         seen[nm0] = true
                         if id0 then seenId[id0] = true end
@@ -854,7 +1032,6 @@ function Core.GetSegMobs(seg, scope)
                             canSkin = skin0,
                             rank = (MT0 and MT0.Rank and MT0.Rank(nm0)) or 1,
                             kindLabel = (MT0 and MT0.Label and MT0.Label(nm0)) or "",
-                            measured = sc0 and true or nil,
                             clsCode = (sc0 and tonumber(sc0[6])) or nil,
                             hp = (sc0 and tonumber(sc0[10])) or nil,
                         }
@@ -878,9 +1055,7 @@ function Core.GetSegMobs(seg, scope)
             local cname = c[5]
             local lo, hi = tonumber(c[6]), tonumber(c[7])
             -- 整图模式不过滤等级(整张图的怪都列出来);本段模式只看重叠窗口
-            local inScope = (scope == "map")
-                or (lo and hi and hi >= minL and lo <= maxL)
-            if inScope and lo and hi and cname and cname ~= "" then
+            if lo and hi and cname and cname ~= "" and InScope(cname, lo, hi) then
                 local MT = IL.MobType
                 local skip = IL.DB and IL.DB.mobSkip and IL.DB.mobSkip[cname]
                 -- 小动物没经验 + 玩家手动拉黑的怪,都不进推荐列表
@@ -913,7 +1088,7 @@ function Core.GetSegMobs(seg, scope)
             -- 以前靠 out[#out] 取,一旦这里提前 return 就会把列表最后一行改成这只怪
             if not cname or cname == "" or seen[cname] then return nil end
             if not (lo and hi) then return nil end
-            if scope ~= "map" and not (hi >= minL and lo <= maxL) then return nil end
+            if not InScope(cname, lo, hi) then return nil end
             local MT = IL.MobType
             if IL.DB and IL.DB.mobSkip and IL.DB.mobSkip[cname] then return nil end
             if MT and MT.IsCritter and MT.IsCritter(cname) then return nil end
@@ -943,25 +1118,49 @@ function Core.GetSegMobs(seg, scope)
             end
         end
 
-        -- 玩家用 /il mobhere 记录过的怪(游戏内实测位置)一律视为有坐标
-        if IL.DB and IL.DB.mobPts then
-            local mapPts = IL.DB.mobPts[mapID]
-            if mapPts then
-                for nm, pt in pairs(mapPts) do
+        local personalPoints = {}
+        local mapPts = PersonalPoints(mapID)
+        if mapPts then
+            for key, pt in pairs(mapPts) do
+                if ValidPoint(pt) then
+                    local id = type(key) == "number" and key or nil
+                    local name = id and pt.name or key
                     local item
-                    for k = 1, #out do
-                        if out[k].name == nm then item = out[k]; break end
+                    for _, mob in ipairs(out) do
+                        if (id and mob.npcID == id) or (not id and (mob.name == name or mob.clientName == name)) then
+                            item = mob
+                            break
+                        end
                     end
-                    if item then
+                    if not item and type(name) == "string" then
+                        local lo = tonumber(pt[3]) or plv
+                        item = AddNoPos(name, lo, tonumber(pt[4]) or lo, id)
+                    end
+                    if item and (id or not ValidPoint(mapPts[item.npcID])) then
                         item.x, item.y, item.noPos = pt[1], pt[2], nil
-                    else
-                        -- 用返回值,不要用 out[#out](列表可能被别的怪追加过)
-                        local made = AddNoPos(nm, tonumber(pt[3]) or plv,
-                                              tonumber(pt[4]) or tonumber(pt[3]) or plv)
-                        if made then made.x, made.y, made.noPos = pt[1], pt[2], nil end
+                        personalPoints[item] = pt
                     end
                 end
             end
+        end
+        if hardcore then
+            local safe = {}
+            for _, mob in ipairs(out) do
+                local pt = personalPoints[mob] or (mapPts and mapPts[mob.name])
+                local ptHi = type(pt) == "table" and (tonumber(pt[4]) or tonumber(pt[3]))
+                local dbHigh = knownHighId[mob.npcID] or knownHigh[mob.name]
+                local isTarget = tId and mob.npcID == tId
+                    or not tId and tName and (tName == mob.name or tName == mob.clientName)
+                mob.hi = math.max(mob.hi, ptHi or 0, dbHigh or 0, (isTarget and tLv) or 0)
+                if Core.HardcoreMobSafe(mob, plv) then safe[#safe + 1] = mob end
+            end
+            out = safe
+        elseif gold then
+            local humanoids = {}
+            for _, mob in ipairs(out) do
+                if mob.kind == "h" then humanoids[#humanoids + 1] = mob end
+            end
+            out = humanoids
         end
 
         -- 排序:先按等级分档(黄 -> 绿 -> 橙 -> 灰 -> 红),同档有坐标的优先,再可剥皮,最后刷点数
@@ -976,13 +1175,26 @@ function Core.GetSegMobs(seg, scope)
             if a.n ~= b.n then return a.n > b.n end
             return tostring(a.name) < tostring(b.name)
         end)
+        -- 步骤行、怪物列表和导航共用路线坐标，保留玩家亲测坐标。
+        local aligned = {}
+        for _, step in ipairs(seg.steps or {}) do
+            if (not step.mapID or step.mapID == mapID) and step.x and step.y then
+                local mob = Core.MatchSegMob(seg, step, out)
+                local tail = StepNameTail(step.name)
+                if mob and (step.npcID or mob.name == tail or mob.clientName == tail or mob.name == step.name)
+                    and not aligned[mob] and not personalPoints[mob] then
+                    mob.x, mob.y, mob.noPos = step.x, step.y, nil
+                    aligned[mob] = true
+                end
+            end
+        end
     end
     -- 默认第一行与导航首步一致。只移动本次列表内的怪，保留过滤和其余排序。
     -- 传入已生成的列表，避免匹配时递归取缓存。
     if not seg.synthetic and #out > 1 then
         local step = seg.steps and seg.steps[1]
-        local mob, idx = Core.MatchSegMob(seg, step and step.name, out)
-        if not mob then
+        local mob, idx = Core.MatchSegMob(seg, step, out)
+        if not mob and not (step and step.npcID) then
             for name in string.gmatch(seg.mob or "", "[^/]+") do
                 mob, idx = Core.MatchSegMob(seg, name, out)
                 if mob then break end
@@ -992,7 +1204,10 @@ function Core.GetSegMobs(seg, scope)
     end
     -- 锁定推荐怪后保持首行位置，避免再次点击误选重新排序后的另一只。
     local target = IL.Efficiency and IL.Efficiency.Get(seg)
-    local pick = IL.DB and IL.DB.mobPick and IL.DB.mobPick[Core.GetSegKey(seg)]
+    local db = IL.DB or {}
+    local pick = db.mobPick and db.mobPick[segKey]
+    local pickMap = db.mobPickMap and tonumber(db.mobPickMap[segKey])
+    local pickID = db.mobPickID and tonumber(db.mobPickID[segKey])
     if target and target.alternatives and not pick then
         -- 在当前筛选结果内置顶备选，不扩大范围。
         for j=#target.alternatives,1,-1 do
@@ -1006,12 +1221,13 @@ function Core.GetSegMobs(seg, scope)
     end
     if target or pick then
         for i,m in ipairs(out) do
-            if (target and m.npcID == target.npcID) or m.name == pick then
+            if (target and not pick and m.npcID == target.npcID) or MatchesPick(m, pick, pickMap, pickID) then
                 if i > 1 then table.insert(out,1,table.remove(out,i)) end
                 break
             end
         end
     end
+    if hardcore then return out end
     -- key 里带了"目标名/目标等级",换目标就会新增一整张图的怪列表;
     -- 不设上限会一直堆.超过 200 条就整体清空重建(代价远小于堆内存).
     if mobCacheCount >= 200 then
@@ -1026,16 +1242,28 @@ end
 -- 把路线步骤名匹配到"本段可打怪"里的真实怪种(v4.10.7)
 --   步骤名常带地图前缀("杜隆塔尔-钢鬃野猪人"),列表里是"钢鬃野猪人";
 --   也兼容客户端名和"多怪 A / B"的写法。匹配不到返回 nil(调用方保持原行为).
-function Core.MatchSegMob(seg, stepName, mobs)
-    if not seg or type(stepName) ~= "string" or stepName == "" then return nil end
+function Core.MatchSegMob(seg, stepOrName, mobs)
+    if not seg or not stepOrName then return nil end
+    local step = type(stepOrName) == "table" and stepOrName or nil
+    local raw = step and step.name or stepOrName
+    if type(raw) ~= "string" or raw == "" then return nil end
     mobs = mobs or Core.GetSegMobs(seg)
     if type(mobs) ~= "table" or #mobs == 0 then return nil end
 
-    local raw = stepName
+    if not step then
+        for _, candidate in ipairs(seg.steps or {}) do
+            if candidate.name == raw then step = candidate; break end
+        end
+    end
+    if step and step.npcID then
+        for i, mob in ipairs(mobs) do
+            if mob.npcID == step.npcID and (not step.mapID or mob.mapID == step.mapID) then return mob, i end
+        end
+        return nil
+    end
+
     -- 去掉第一段"地图-"前缀(路线数据里统一用 ASCII 连字符,不要用多字节字符类)
-    local tail = string.match(raw, "^.-%-%s*(.+)$") or raw
-    tail = string.gsub(tail, "^%s+", "")
-    tail = string.gsub(tail, "%s+$", "")
+    local tail = StepNameTail(raw)
 
     local function hit(m)
         if not m then return false end
@@ -1044,9 +1272,20 @@ function Core.MatchSegMob(seg, stepName, mobs)
         return false
     end
 
+    local best, bestIdx, bestDistance
     for i, m in ipairs(mobs) do
-        if hit(m) then return m, i end
+        if hit(m) then
+            if not (step and step.x and step.y) then return m, i end
+            local distance = math.huge
+            if not m.noPos and m.x and m.y then
+                distance = (step.x - m.x)^2 + (step.y - m.y)^2
+            end
+            if not bestDistance or distance < bestDistance then
+                best, bestIdx, bestDistance = m, i, distance
+            end
+        end
     end
+    if best then return best, bestIdx end
 
     -- 包含匹配:两边都至少 3 个字才比,取名字最长的那个,避免"猪"这种短词误命中
     if #tail >= 3 then
@@ -1064,8 +1303,6 @@ function Core.MatchSegMob(seg, stepName, mobs)
     return nil
 end
 
--- 把"当前目标"的位置记进 mobPts:没有刷点数据的怪,玩家走到它面前按一次即可
---   记录格式 IL.DB.mobPts[mapID][名字] = {x, y, lo, hi}
 function Core.MarkMobHere()
     if not HasTarget() then return false, "先选中一只怪" end
     local nm = ReadTargetName()
@@ -1081,9 +1318,14 @@ function Core.MarkMobHere()
     local lv = (IL.APINum and IL.APINum(UnitLevel, "target")) or 0
     if lv <= 0 then return false, "读不到目标等级" end
     IL.DB = IL.DB or {}
+    if IL.DB.mobPts ~= nil and (type(IL.DB.mobPts) ~= "table"
+        or (IL.DB.mobPts[mapID] ~= nil and not PersonalPoints(mapID))) then
+        return false, "个人刷点存档格式异常，未覆盖原记录"
+    end
     IL.DB.mobPts = IL.DB.mobPts or {}
     IL.DB.mobPts[mapID] = IL.DB.mobPts[mapID] or {}
-    IL.DB.mobPts[mapID][nm] = { px, py, lv, lv }
+    local id = IL.NpcIdOf and IL.NpcIdOf("target")
+    IL.DB.mobPts[mapID][id or nm] = { px, py, lv, lv, name = nm }
     Core.ClearMobCache()
     return true, string.format("%s Lv%d 已记录 (%.1f, %.1f)", nm, lv, px, py)
 end
@@ -1122,28 +1364,52 @@ end
 
 -- 当前生效的怪名:玩家选过就返回选的;
 -- 没选过时用"本段可打怪"列表第一个(路线首步优先),列表空才退回段里配的(可能是 "A / B")
+local function FindPickedMob(seg, name, mapID, npcID)
+    local _, _, lineKey = Core.GetSegKey(seg)
+    local gold = lineKey == "GoldHumanoid"
+    if mapID and mapID ~= SegMapID(seg) then
+        seg = { key = "mob-map:" .. mapID, mapID = mapID, synthetic = true, minL = seg.minL,
+            hardcore = seg.hardcore }
+    end
+    for _, mob in ipairs(Core.GetSegMobs(seg, "map")) do
+        if MatchesPick(mob, name, mapID, npcID) and (not gold or mob.kind == "h") then return mob end
+    end
+end
+
 function Core.GetMobName(seg)
     if not seg then return nil end
-    local key = Core.GetSegKey(seg)
+    local key, _, lineKey = Core.GetSegKey(seg)
     local pick = key and IL.DB and IL.DB.mobPick and IL.DB.mobPick[key]
-    if pick and pick ~= "" then return pick end
+    local hardcore = seg.hardcore or Core.IsHardcore()
+    if pick and pick ~= "" and (not hardcore and lineKey ~= "GoldHumanoid" or Core.GetMobPoint(seg, pick)) then
+        return pick
+    end
     local target = IL.Efficiency and IL.Efficiency.Get(seg)
-    if target then return target.name end
+    if target and not hardcore then return target.name end
     local mobs = Core.GetSegMobs(seg)
     if mobs and mobs[1] and mobs[1].name then return mobs[1].name end
-    return seg.mob
+    if not hardcore then return seg.mob end
 end
 
 -- 玩家在路线页点选某种怪;name 为空表示恢复默认
-function Core.SetMobPick(seg, name)
-    local key = Core.GetSegKey(seg)
+function Core.SetMobPick(seg, name, mapID, npcID)
+    local key, _, lineKey = Core.GetSegKey(seg)
     if not key then return false end
+    mapID, npcID = tonumber(mapID), tonumber(npcID)
+    if name and name ~= "" and (seg.hardcore or Core.IsHardcore() or lineKey == "GoldHumanoid")
+        and not FindPickedMob(seg, name, mapID, npcID) then return false end
     IL.DB = IL.DB or {}
     IL.DB.mobPick = IL.DB.mobPick or {}
+    IL.DB.mobPickMap = IL.DB.mobPickMap or {}
+    IL.DB.mobPickID = IL.DB.mobPickID or {}
     if not name or name == "" then
         IL.DB.mobPick[key] = nil
+        IL.DB.mobPickMap[key] = nil
+        IL.DB.mobPickID[key] = nil
     else
         IL.DB.mobPick[key] = name
+        IL.DB.mobPickMap[key] = mapID
+        IL.DB.mobPickID[key] = npcID
     end
     Core.ClearMobCache()
     if IL.Efficiency then IL.Efficiency.Refresh(IL.PlayerLevel(), "route") end
@@ -1162,11 +1428,49 @@ end
 -- 取指定怪名的营地坐标(给 Nav 用)
 function Core.GetMobPoint(seg, name)
     if not seg or not name or name == "" then return nil end
-    local mobs = Core.GetSegMobs(seg)
-    for i = 1, #mobs do
-        if mobs[i].name == name then return mobs[i] end
+    local key, db = Core.GetSegKey(seg), IL.DB or {}
+    local mapID, npcID
+    if key and db.mobPick and db.mobPick[key] == name then
+        mapID = db.mobPickMap and tonumber(db.mobPickMap[key])
+        npcID = db.mobPickID and tonumber(db.mobPickID[key])
     end
-    return nil
+    return FindPickedMob(seg, name, mapID, npcID)
+end
+
+-- 扁平 x/y 列表，只有代表坐标时回退到一个点。
+function Core.GetMobSpawns(mob)
+    if not mob then return {} end
+    if type(mob.pts) == "table" then
+        local points = {}
+        for _, p in ipairs(mob.pts) do
+            if type(p) == "table" then
+                local x, y = tonumber(p[1]), tonumber(p[2])
+                if x and x > 0 and x <= 100 and y and y > 0 and y <= 100 then
+                    points[#points+1], points[#points+2] = x, y
+                end
+            end
+        end
+        return points
+    end
+    local ZD = IL.ZoneData
+    local mapID, npcID = tonumber(mob.mapID), tonumber(mob.npcID)
+    if ZD and ZD.GetSpawns and mapID then
+        if not npcID then
+            for _, row in ipairs((ZD.ALL and ZD.ALL[mapID]) or {}) do
+                if row[3] == mob.name or row[3] == mob.clientName then
+                    if npcID and npcID ~= row[7] then npcID = nil; break end
+                    npcID = row[7]
+                end
+            end
+        end
+        local points = npcID and ZD.GetSpawns(mapID, npcID)
+        if points and #points >= 2 then return points end
+    end
+    local x, y = tonumber(mob.x), tonumber(mob.y)
+    if not mob.noPos and x and y and x > 0 and y > 0 and x <= 100 and y <= 100 then
+        return { x, y }
+    end
+    return {}
 end
 
 -- 某段属于哪条线路（返回线路定义表）
@@ -1178,21 +1482,36 @@ end
 -- v4.10.9: 同一阵营+同一起手线的计划是固定的,缓存起来.
 --   面板每次刷新都会问一遍(最快每杀一只怪一次),以前每次都重建 17 段链表再排序.
 local planCache = {}
-function Core.BuildOptimalPlan(faction)
-    IL.DB = IL.DB or {}
-    local cacheKey = tostring(faction or "") .. "|" .. tostring(IL.DB.startLine or "")
+function Core.BuildOptimalPlan(faction, db)
+    db = db or IL.DB or {}
+    faction = faction or db.faction
+    if Core.IsHardcore(db) then
+        local key = HardcoreLineKey(faction)
+        return Core.GetLineSegs(key), key
+    end
+    if UsesGoldLine(db) then
+        return Core.GetLineSegs("GoldHumanoid"), "GoldHumanoid"
+    end
+    local cacheKey = tostring(faction or "") .. "|" .. tostring(db.startLine or "")
     local hit = planCache[cacheKey]
     if hit then return hit[1], hit[2] end
-    local def = IL.DB.startLine and Core.GetLineDef(IL.DB.startLine)
-    if not def or (def.faction ~= "All" and faction and def.faction ~= faction) then
-        local _, _, key = Core.GetRaceInfo()
-        def = key and Core.GetLineDef(key) or nil
-        if not def then
-            def = Core.GetLineDef((faction == "Alliance") and "AllianceElwynn" or "HordeDurotar")
-        end
+    local def = db.startLine and Core.GetLineDef(db.startLine)
+    if not def or def.hardcore or def.gold or (def.faction ~= "All" and faction and def.faction ~= faction) then
+        def = RaceStarter(faction)
     end
     local lineKey = def and def.key or nil
     local plan = {}
+    if lineKey == "Shared" then
+        local starter = RaceStarter(faction)
+        for _, seg in ipairs(Core.GetLineSegs(starter and starter.key)) do
+            if seg.minL > 30 then break end
+            plan[#plan + 1] = seg
+            if seg.maxL >= 30 then break end
+        end
+        for _, seg in ipairs(Core.GetLineSegs(lineKey)) do plan[#plan + 1] = seg end
+        planCache[cacheKey] = { plan, lineKey }
+        return plan, lineKey
+    end
     if lineKey then
         local segs = Core.GetLineSegs(lineKey) or {}
         for i = 1, #segs do
@@ -1226,19 +1545,24 @@ function Core.BuildOptimalPlan(faction)
 end
 
 -- optimal 模式:只在最优链路里按等级取段
-function Core.GetOptimalRoute(level, faction)
-    local plan, planLine = Core.BuildOptimalPlan(faction)
+function Core.GetOptimalRoute(level, faction, db)
+    db = db or IL.DB
+    local plan, planLine = Core.BuildOptimalPlan(faction, db)
+    local hardcore = Core.IsHardcore(db)
     -- 段边界允许重叠(例如 18-22 石爪 与 22-24 陶拉祖 都含 22 级):
     -- 以前取"第一个命中的段",重叠时总是拿到前面那段,要把 22 级也按打分选.
     local hit, hi2, hs
+    local shared = planLine == "Shared" and level >= 31
     for i = 1, #plan do
         local seg = plan[i]
-        if level >= seg.minL and level <= seg.maxL then
+        if level >= seg.minL and level <= seg.maxL and (not shared or seg.minL >= 31)
+            and (not hardcore or Core.HardcoreSegSafe(seg, level, db)) then
             local sc = Core.ScoreSeg(seg, level, planLine)
             if not hs or sc < hs then hit, hi2, hs = seg, i, sc end
         end
     end
     if hit then return hit, hi2, plan end
+    if hardcore then return nil, nil, plan end
     local best, bi, gap = nil, 1, 999
     for i = 1, #plan do
         local seg = plan[i]
@@ -1257,8 +1581,8 @@ function Core.PrintPlan(faction)
         print("[纯打怪升级] 没有可用的最优路线数据.")
         return
     end
-    print(string.format("|cff8fbad1[纯打怪升级]|r 默认最优路线(1-60, 共 %d 段)  起手线: %s",
-        #plan, (def and def.name) or "通用"))
+    print(string.format("|cff8fbad1[纯打怪升级]|r %s(%d-%d, 共 %d 段)  起手线: %s",
+        Core.RouteModeName(), plan[1].minL, plan[#plan].maxL, #plan, (def and def.name) or "通用"))
     for i = 1, #plan do
         local s2 = plan[i]
         local lo, hi = Core.SegMobRange(s2)
@@ -1273,7 +1597,7 @@ function Core.PrintPlan(faction)
         nmap, nmob = nmap + 1, nmob + n
     end
     for _, n in pairs(counts.SCAN) do scanN = scanN + n end
-    print(string.format("  怪物库: %d 种 / %d 张图   实测扫描: %d 种   插件 v%s",
+    print(string.format("  怪物库: %d 条 / %d 张图   内置刷点记录: %d 条   插件 v%s",
         nmob, nmap, scanN, tostring(IL.Version or "?")))
     print("  用这条路线: /il optimal    查看当前段: /il route")
 end

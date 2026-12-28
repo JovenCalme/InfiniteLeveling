@@ -1,7 +1,6 @@
 -- InfiniteLeveling / ZoneData.lua
 -- 自包含地图数据库:全地图等级区间 + 真实怪物坐标点.
--- 数据来源:OpenMap/Levels.lua(等级,源自 Warcraft Wiki Zones by level)+
---           DungeonsForever/Data_NPCLoc.lua(客户端验证的真实坐标).
+-- 等级区间沿用 OpenMap。代表点、营地和完整刷点由 tools/import_data.lua 导入。
 -- 已内嵌到插件,运行时不依赖任何外部插件.
 
 local addonName, IL = ...
@@ -89,6 +88,7 @@ ZD.NAMES = {
     [1427] = "灼热峡谷",
     [1428] = "燃烧平原",
     [1429] = "艾尔文森林",
+    [1430] = "逆风小径",
     [1431] = "暮色森林",
     [1432] = "洛克莫丹",
     [1433] = "赤脊山",
@@ -119,21 +119,23 @@ ZD.NAMES = {
     [1458] = "幽暗城",
     [2017] = "斯坦索姆",
     [2437] = "怒焰裂谷",
+    [2521] = "泽弗拉斯岛",
     [2548] = "河林",
     [2557] = "厄运之槌",
 }
 
--- 地图ID -> 真实怪物坐标点 {{npcID, x, y}, ...}
 local data = IL.Data
-ZD.POINTS = data.Tables("POINTS", 3)
--- 目录只保存各地图记录数，地图总览和统计无需解码内容。
+-- 目录保存各地图记录数。每个分表只缓存最近访问的三张地图。
+-- POINTS 为 {npcID, x, y}，MOBS 补充无坐标的 {最低级, 最高级, 名字}。
+-- CAMPS 为 {x, y, 平均怪级, 刷点数, 名称, 最低级, 最高级}。
+-- ALL 为 {最低级, 最高级, 名字, x, y, 刷点数, npcID}。
+-- SCAN.mobs[npcID] 为 {最低级, 最高级, 名字, 类型, 可剥皮, 分类, x, y, 点数, 最大血量}。
+-- SCAN 和 SCANPTS 独立于账号实测存档 ILRDB.scan。
 ZD.counts = {}
-for _, key in ipairs({"POINTS", "CAMPS", "ALL", "SCAN"}) do
-    ZD.counts[key] = assert(data.Load(key))
+for _, key in ipairs({"POINTS", "MOBS", "CAMPS", "ALL", "SCAN", "SCANPTS"}) do
+    ZD.counts[key] = assert(data.Load(key), "无限升级：缺少数据目录 " .. key)
+    ZD[key] = data.Tables(key, 3, ZD.counts[key])
 end
-
--- 营地坐标、平均怪级、刷点数、名称、等级上下限。
-ZD.CAMPS = data.Tables("CAMPS", 3)
 
 -- 取地图等级区间,返回 minL, maxL(无数据返回 nil)
 function ZD.GetLevel(uiMapID)
@@ -246,18 +248,11 @@ function ZD.ZoneSummary(level)
     return res
 end
 
--- 每张地图"没有刷点数据"的怪种(名字/等级),由 tmp/build_mobs.py 生成
---   这些怪在游戏里真实存在,只是 QuestieDB 没收录坐标;列表里要显示出来(标"无刷点")
-ZD.MOBS = data.Tables("MOBS", 3)
-
--- 每张地图的全部可打怪种(有刷点的带质心坐标,没有的只给等级)
---   由 tmp/build_all_mobs.py / tmp/emit_scan_only.py 生成. 每项:{lo, hi, "名字", x, y, 刷点数, NPCID}
-ZD.ALL = data.Tables("ALL", 3)
-
--- 玩家实测采集(作者要求"打怪采到的直接写死进库")
---   每项: [NPCID]={最低级, 最高级, "客户端名", 类型代码, 是否可剥皮(1/0),
---                  分类代码, x, y, 实测点数, 最大血量}
-ZD.SCAN = data.Tables("SCAN", 3)
+-- 每个 NPC 按 x1,y1,x2,y2,... 保存地图百分比坐标。共享只读，不写入存档。
+function ZD.GetSpawns(mapID, npcID)
+    local map = npcID and ZD.SCANPTS[mapID]
+    return map and map[npcID]
+end
 
 -- 此表提供简体中文显示别名。英文键与数据库中的原始名称一致。
 ZD.mobAliases = data.Names("Alias")

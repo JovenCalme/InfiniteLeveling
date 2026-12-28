@@ -252,6 +252,7 @@ local function compareRoutes(level,db)
     for i,alt in ipairs(plan) do
         local map=alt.mapID or (alt.steps[1] and alt.steps[1].mapID)
         if i~=index and map~=dest and (map==from or dest==from) and level>=alt.minL and level<=alt.maxL
+            and not (db.startLine=="Shared" and level>=31 and alt.minL<31)
             and not E.Locked(alt) and IL.Travel.Estimate(from,map==from and dest or map,level,db.faction) then
             local main,other=E.Choose(base,level),E.Choose(alt,level)
             if main and other and other.score>main.score*(map==from and 1/1.15 or 1.15) then
@@ -333,7 +334,10 @@ function E.Tick()
     local db=IL.DB
     if pendingLevel and db.routeMode=="optimal" and db.forceMap and db.routeKey then
         local s=C.GetRouteByKey(db.routeKey)
-        if s and level>s.maxL and not E.Locked(s) then C.UseOptimalRoute() end
+        if s and level>s.maxL and not E.Locked(s) then
+            db.routeKey, db.forceMap = nil, nil
+            if IL.Nav and IL.Nav.ClearHold then IL.Nav.ClearHold() end
+        end
     end
     local seg = C.GetActiveRoute(level,db.faction,db)
     local target=E.Get(seg)
