@@ -200,7 +200,7 @@ goldTab.scripts.OnClick(goldTab)
 assert(IL.DB.startLine ~= "GoldHumanoid", "browsing a line applied it")
 local messages, oldPrint = {}, print
 print = function(message) messages[#messages + 1] = message end
-findButton("完整路线发到聊天").scripts.OnClick()
+findButton("在聊天框查看完整路线").scripts.OnClick()
 print = oldPrint
 assert(messages[1]:find("人形怪打钱线", 1, true) and #messages > 3, "printed another route")
 assert(IL.DB.startLine ~= "GoldHumanoid", "printing a line applied it")
@@ -238,7 +238,7 @@ end
 assert(sharedRow, "the current shared segment is missing from the starter line")
 messages = {}
 print = function(message) messages[#messages + 1] = message end
-findButton("完整路线发到聊天").scripts.OnClick()
+findButton("在聊天框查看完整路线").scripts.OnClick()
 print = oldPrint
 assert(messages[1]:find("-60,", 1, true), "printed plan stops at the end of the starter zone")
 assert(IL.DB.startLine == "HordeTirisfal" and IL.DB.routeMode == "optimal")

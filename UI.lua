@@ -904,6 +904,7 @@ function UI.BuildStyles(parent, y)
             UI.SetMobPage(1)
             UI.Refresh()
         end)
+        b.outlineSelection = true
         b:SetPoint("TOPLEFT",142+(i-1)*84,y)
         b:SetScript("OnEnter",function(self)
             if not IL.TipOK() then return end
@@ -1992,7 +1993,6 @@ local function UpdateNavigation(seg)
     IL.Truncate(fs.overviewTarget, destination, CONTENT_W - 32)
     IL.Truncate(fs.routeGoal, destination, CONTENT_W - 54)
     IL.Truncate(fs.routeStep, travel and ("下一步  ·  " .. travel) or waiting
-        or not seg and "可以先浏览路线库，达到等级要求后会自动推荐。"
         or IL.Core.IsHardcore(db) and "按等级自动换段，也可以在下方选择符合条件的怪物。"
         or "已固定地图。点「自选地图」更换，或恢复自动升级。", CONTENT_W - 54)
     fs.navHint:SetText(travel and ("下一步  ·  " .. travel) or waiting or active and (running and "跟随箭头前往目标，升级换段后自动更新。" or "正在前往手选目标。停止后重新开始，即可恢复自动跟随。")
@@ -2245,8 +2245,8 @@ local function BuildFrame()
         return button
     end
     layoutRefs.autoBtn = routeButton("自动升级", 12, 123, UI.SetRouteAuto)
-    layoutRefs.goldBtn = routeButton("打钱", 142, 90, function() UI.SetSpecialRoute("gold") end)
-    layoutRefs.hardcoreBtn = routeButton("一命", 239, 90, function() UI.SetSpecialRoute("hardcore") end)
+    layoutRefs.goldBtn = routeButton("打钱路线", 142, 90, function() UI.SetSpecialRoute("gold") end)
+    layoutRefs.hardcoreBtn = routeButton("一命模式", 239, 90, function() UI.SetSpecialRoute("hardcore") end)
     layoutRefs.pickBtn = routeButton("自选地图", 336, 110, function()
         browseMaps = not browseMaps
         mapPage, mapListKey = 1, nil
@@ -2261,7 +2261,7 @@ local function BuildFrame()
         end
         UI.Refresh()
     end)
-    routeButton("路线库", 453, 110, UI.ShowRoutePicker)
+    routeButton("路线库", 453, 121, UI.ShowRoutePicker)
     CreateText(p2, "routeSummary", 13, C.title[1], C.title[2], C.title[3], "TOPLEFT", 12, cRoute.y - 61)
     fs.routeSummary:SetWordWrap(false)
     CreateText(p2, "routeHint", 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 12, cRoute.y - 88)
@@ -2282,6 +2282,7 @@ local function BuildFrame()
             IL.Efficiency.Refresh(IL.PlayerLevel(), "toggle")
             UI.Refresh()
         end)
+        dynamic.outlineSelection = true
         dynamic:SetPoint("TOPLEFT", 12, cRoute.y - 84)
         layoutRefs.dynamic = dynamic
         if IL.Strategy then UI.BuildStyles(p2, cRoute.y - 84) end
@@ -2293,6 +2294,7 @@ local function BuildFrame()
             mapPage, mapListKey = 1, nil
             UI.Refresh()
         end)
+        button.outlineSelection = true
         button:SetPoint("TOPLEFT", x, cRoute.y - 84)
         return button
     end
@@ -2321,6 +2323,14 @@ local function BuildFrame()
             IL.DB.routeKey = cell.routeKey
             UI.ApplyRoute((UI.CurrentSeg()))
         end)
+        b.outlineSelection = true
+        b:SetScript("OnEnter", function(self)
+            if not self.tip or not IL.TipOK() then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", function() if IL.TipOK() then GameTooltip:Hide() end end)
         local name = b:GetFontString()
         name:ClearAllPoints()
         name:SetPoint("LEFT", b, "LEFT", 7, 0)
@@ -2369,7 +2379,9 @@ local function BuildFrame()
     layoutRefs.emptyRoute = empty
     Card(empty, 0, 0, CONTENT_W, 138, SEC.route, "暂时没有可推荐的怪物")
     CreateText(empty, "emptyHint", 13, C.text[1], C.text[2], C.text[3], "TOPLEFT", 16, -41)
-    CreateButton(empty, "浏览路线库", 130, UI.ShowRoutePicker):SetPoint("TOPLEFT", 16, -92)
+    local resume = CreateButton(empty, "切换到自动升级", 142, UI.SetRouteAuto)
+    resume:SetPoint("TOPLEFT", 16, -92)
+    layoutRefs.resume = resume
     UI.BuildCampGuide(p2,mobPanel)
     local c2 = Card(mobPanel, 0, -246, CONTENT_W, 300, SEC.exp, "本段可打怪(全部怪种,优先可剥皮)")
     layoutRefs.routeCard2 = c2
@@ -3398,11 +3410,28 @@ local function EnsureRoutePicker()
     if routePicker then return end
     routePicker = CreateFrame("Frame", "IL_RoutePicker", UIParent)
     if UISpecialFrames then table.insert(UISpecialFrames, "IL_RoutePicker") end
-    routePicker:SetSize(600, 434)
+    routePicker:SetSize(600, 456)
     routePicker:SetPoint("CENTER")
     routePicker:SetMovable(true)
     routePicker:EnableMouse(true)
     routePicker:SetFrameStrata("DIALOG")
+    routePicker:SetScript("OnShow", function()
+        if not frame or not frame:IsShown() then return end
+        if not layoutRefs.shade then
+            local shade = CreateFrame("Button", nil, frame)
+            shade:SetAllPoints(frame)
+            shade:SetFrameLevel(frame:GetFrameLevel() + 60)
+            local bg = shade:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            bg:SetColorTexture(0, 0, 0, 0.64)
+            shade:SetScript("OnClick", function() routePicker:Hide() end)
+            layoutRefs.shade = shade
+        end
+        layoutRefs.shade:Show()
+    end)
+    routePicker:SetScript("OnHide", function()
+        if layoutRefs.shade then layoutRefs.shade:Hide() end
+    end)
     IL.BindWindowPosition(routePicker, "routePickerPos")
 
     local bg = routePicker:CreateTexture(nil, "BACKGROUND")
@@ -3431,7 +3460,7 @@ local function EnsureRoutePicker()
     PickerLabel(routePicker, 20, -144, 160, 12, "ink", "通用与特殊路线")
     local scroll = IL.ScrollFrame(routePicker, "$parentScroll")
     scroll:SetPoint("TOPLEFT", 20, -260)
-    scroll:SetPoint("BOTTOMRIGHT", -42, 54)
+    scroll:SetPoint("BOTTOMRIGHT", -42, 76)
     routeListFrame = CreateFrame("Frame", nil, scroll)
     routeListFrame:SetSize(ROUTE_BTN_W, ROUTE_BTN_H)
     scroll:SetScrollChild(routeListFrame)
@@ -3451,9 +3480,11 @@ local function EnsureRoutePicker()
     PickerLabel(routePicker, 475, -239, 72, 11, "muted", "状态")
     routePicker.emptyLabel = PickerLabel(routeListFrame, 10, -8, 500, 12, "ink")
 
-    routePicker.printBtn = PickerButton(routePicker, "完整路线发到聊天", 20, -393, 135, WriteBrowsedLine)
-    routePicker.autoBtn = PickerButton(routePicker, "恢复普通推荐", 163, -393, 130, function() UI.SetRouteAuto() end)
-    routePicker.setLineBtn = PickerButton(routePicker, "", 407, -393, 173, ApplyBrowsedLine)
+    near.outlineSelection, all.outlineSelection = true, true
+    routePicker.hint = PickerLabel(routePicker, 20, -389, 560, 12, "muted")
+    routePicker.printBtn = PickerButton(routePicker, "在聊天框查看完整路线", 20, -415, 162, WriteBrowsedLine)
+    routePicker.autoBtn = PickerButton(routePicker, "恢复自动升级", 190, -415, 130, function() UI.SetRouteAuto() end)
+    routePicker.setLineBtn = PickerButton(routePicker, "", 407, -415, 173, ApplyBrowsedLine)
     if IL.GetUIScale then routePicker:SetScale(FinalScale(IL.GetUIScale())) end
     routePicker:Hide()
 end
@@ -3557,6 +3588,8 @@ function UI.RefreshRoutePicker()
     routePicker.setLineBtn:SetSelected(not not (def and not lineApplied))
     routePicker.setLineBtn:SetAlpha(lineApplied and 0.76 or 1)
     routePicker.printBtn:SetEnabled(def ~= nil)
+    routePicker.hint:SetText(def and def.hardcore and "一命模式按等级自动选段，无法手动固定。"
+        or "点击路段立即固定。启用整条路线后，将随等级自动换段。")
 
     local used = 0
     local plan = def and IL.Core.BuildOptimalPlan(db.faction, BrowsedPlanOptions(def)) or {}
@@ -3573,7 +3606,7 @@ function UI.RefreshRoutePicker()
             if current then status = "当前路段"
             elseif hardcore then status = "自动选段"
             elseif inRange then status = "等级匹配"
-            else status = "可固定" end
+            else status = "点击固定" end
             b.level:SetText(RouteBand(seg))
             IL.Truncate(b.map, seg.map or "未知地图", 102)
             IL.Truncate(b.target, seg.mob or "未知目标", 248)
@@ -3824,7 +3857,7 @@ function UI.Refresh()
         layoutRefs.autoBtn:SetText(lockedRoute and "恢复自动升级" or "自动升级")
         layoutRefs.goldBtn:SetSelected(gold and not lockedRoute)
         layoutRefs.hardcoreBtn:SetSelected(hardcore)
-        layoutRefs.pickBtn:SetSelected(browseMaps or isMapMode)
+        layoutRefs.pickBtn:SetSelected(isMapMode)
         layoutRefs.pickBtn:SetText(browseMaps and "返回路线" or "自选地图")
     end
     if fs.routeSummary then
@@ -3840,9 +3873,10 @@ function UI.Refresh()
         end
         IL.Truncate(fs.routeSummary, info, CONTENT_W - 36)
     end
-    layoutRefs.routeDetail:SetShown(not browseMaps and (hardcore or isMapMode))
-    fs.emptyHint:SetText(hardcore and "想继续一命模式，可保留当前设置。选择「自动升级」会退出一命模式。"
+    layoutRefs.routeDetail:SetShown(not browseMaps and seg ~= nil and (hardcore or isMapMode))
+    fs.emptyHint:SetText(hardcore and "满足条件后会自动推荐。想现在就查看普通路线，可切换到自动升级。"
         or "选择「自选地图」查看其他区域，或打开路线库浏览可用路段。")
+    layoutRefs.resume:SetShown(not not (hardcore or lockedRoute))
     local canRecommend = not hardcore and not browseMaps and db.routeMode == "optimal" and seg ~= nil
     if layoutRefs.dynamic then
         local enabled = db.dynamicMobs ~= false
@@ -3911,6 +3945,8 @@ function UI.Refresh()
             if item then
                 local b = cell.btn
                 b.rightLabel:SetText(string.format("%d–%d", item.lo, item.hi))
+                b.tip = string.format("%s  ·  %d–%d 级\n%s", item.name, item.lo, item.hi,
+                    browseMaps and "点击后使用这张地图" or "点击后固定此路段，可随时恢复自动升级")
                 IL.Truncate(b:GetFontString(), item.name, b:GetWidth() - 19 - b.rightLabel:GetStringWidth())
                 b:SetSelected(first + i == current)
             end
@@ -3924,28 +3960,20 @@ function UI.Refresh()
         fs.mapPageLbl:SetShown(#shown > 0)
         fs.mapPageLbl:SetText(string.format("%d / %d 页 · %d %s", mapPage, pages, #shown, browseMaps and "张地图" or "个路段"))
     end
-    if layoutRefs.optimal then layoutRefs.optimal:SetSelected(db.routeMode == "optimal") end
 
     if seg then
         local planName3 = IL.Core.RouteModeName(db)
         -- 模式提示放到"本段可打怪"卡片标题里(原来单独一行会把地图按钮压住)
         local rc2 = layoutRefs.routeCard2
         if rc2 and rc2.title then
-            local riskTag = ""
-            if not isMapMode then
-                if segRisk == "enemy" then riskTag = " [敌对领地,小心]"
-                elseif segRisk == "contested" then riskTag = " [争夺区]"
-                end
-            end
             local titleTxt
             if isMapMode then
                 titleTxt = "可打怪物 · 自选地图"
             elseif db.forceMap and IL.ZoneData and IL.ZoneData.GetName then
                 local mn = IL.ZoneData.GetName(db.forceMap)
-                titleTxt = string.format("可打怪物 · %s（点%s恢复推荐）",
-                    tostring(mn or db.forceMap), planName3)
+                titleTxt = "固定路段  ·  " .. tostring(mn or db.forceMap)
             else
-                titleTxt = "可打怪物 · " .. planName3 .. riskTag
+                titleTxt = "可打怪物 · " .. planName3
             end
             local target = IL.Efficiency and IL.Efficiency.Get(seg)
             local key = IL.Core.GetSegKey(seg)
@@ -3953,11 +3981,11 @@ function UI.Refresh()
                 titleTxt = string.format("一命可选目标  ·  怪物最高 %d 级", state.level - 4)
             end
             if db.mobPick and db.mobPick[key] then
-                titleTxt = "可打怪物 · 已锁定，再点解锁" .. riskTag
+                titleTxt = "可打怪物 · 已锁定，再点解锁"
             elseif IL.Efficiency and IL.Efficiency.Locked(seg) then
-                titleTxt = "可打怪物 · 自定义坐标" .. riskTag
-            elseif IL.Efficiency and IL.Efficiency.Pending() and db.dynamicMobs ~= false and db.routeMode == "optimal" then
-                titleTxt = "可打怪物 · 脱战后更新" .. riskTag
+                titleTxt = "可打怪物 · 自定义坐标"
+            elseif not hardcore and IL.Efficiency and IL.Efficiency.Pending() and db.dynamicMobs ~= false and db.routeMode == "optimal" then
+                titleTxt = "可打怪物 · 脱战后更新"
             elseif target then
                 local source = target.samples > 0 and (" · 已学 " .. target.samples .. " 只") or ""
                 local style = "智能"
@@ -3966,9 +3994,9 @@ function UI.Refresh()
                 end
                 local detail = (target.intel and target.intel.name) or target.reason
                 local why = detail and detail ~= "预计效率" and (" · "..detail) or ""
-                titleTxt = string.format("可打怪物 · %s%s · 约 %d 经验/小时",style,why,target.rate)..source..riskTag
+                titleTxt = string.format("可打怪物 · %s%s · 约 %d 经验/小时",style,why,target.rate)..source
             elseif not hardcore and IL.Efficiency and db.dynamicMobs ~= false and db.routeMode == "optimal" then
-                titleTxt = "可打怪物 · 暂无合适目标，沿用路线" .. riskTag
+                titleTxt = "可打怪物 · 暂无合适目标，沿用路线"
             end
             IL.Truncate(rc2.title,IL.Clean(titleTxt),rc2.w-TEXT_LEFT-6)
         end

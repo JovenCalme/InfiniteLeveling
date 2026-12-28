@@ -420,11 +420,12 @@ function IL.ActionButton(parent, text, inset)
     end
     local function reset()
         local p = IL.Palette()
-        local c = b.ilSelected and p.progress or p.control
-        local line = b.ilSelected and p.ink or p.tint
+        local solid = b.ilSelected and not b.outlineSelection
+        local c = solid and p.progress or p.control
+        local line = solid and p.ink or b.ilSelected and p.progress or p.tint
         edge:SetColorTexture(line[1], line[2], line[3], 1)
         bg:SetColorTexture(c[1], c[2], c[3], 1)
-        setInk(b.ilSelected and p.on or p.ink)
+        setInk(solid and p.on or p.ink)
         glow:SetColorTexture(p.ink[1], p.ink[2], p.ink[3], 0.09)
     end
     b:SetScript("OnMouseDown", function()
