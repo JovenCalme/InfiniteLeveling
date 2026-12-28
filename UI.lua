@@ -680,7 +680,7 @@ end
 
 local mobPickRows = {}     -- 路线页"本段可打怪"每行的按钮/文字
 local MOB_KIND_W = 54      -- 行内类型标签区宽度(野兽/龙类/人型/亡灵/恶魔/元素/机械)
-local MOB_TAG_W = 40       -- 行内"是否可剥皮"区宽度(可剥/不可剥)
+local MOB_TAG_W = 40       -- 剥皮列宽度
 local MOB_ID_W  = 50       -- NPC ID 区(数据库没有就显示 -)
 local MOB_POS_W = 74       -- 坐标区(xx.x,yy.y;没有就显示 -)
 local MOB_CNT_W = 46       -- 行内右侧"刷点数"区宽度
@@ -1823,7 +1823,7 @@ function UI.RefreshScanPage()
                 if m.skin == true then
                     row.skin:SetText("可剥"); PanelColor(row.skin, SEC.skin[1], SEC.skin[2], SEC.skin[3])
                 elseif m.skin == false then
-                    row.skin:SetText("不可"); PanelColor(row.skin, C.dim[1], C.dim[2], C.dim[3])
+                    row.skin:SetText("-"); PanelColor(row.skin, C.dim[1], C.dim[2], C.dim[3])
                 else
                     row.skin:SetText("?"); PanelColor(row.skin, C.dim[1], C.dim[2], C.dim[3])
                 end
@@ -3547,12 +3547,11 @@ function UI.RefreshMobPick()
             row.mark(m.lvColorName or "gray", active)
             row.kind:SetText(m.kindLabel or "")
             PanelColor(row.kind, C.dim[1], C.dim[2], C.dim[3])
-            -- 是否可剥:可剥亮绿、不可剥暗灰
             if m.canSkin then
                 row.tag:SetText("可剥")
                 PanelColor(row.tag, SEC.skin[1], SEC.skin[2], SEC.skin[3])
             else
-                row.tag:SetText("不可剥")
+                row.tag:SetText("-")
                 PanelColor(row.tag, C.dim[1] * 0.7, C.dim[2] * 0.7, C.dim[3] * 0.7)
             end
             -- NPC ID:数据库/扫描都没有就显示 -
