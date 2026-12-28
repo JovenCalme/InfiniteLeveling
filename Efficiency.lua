@@ -15,8 +15,10 @@ function E.Locked(seg)
 end
 
 function E.Get(seg)
-    if active and IL.DB.routeMode == "optimal" and seg == lastSeg and IL.DB.dynamicMobs ~= false and not E.Locked(seg) then
-        return active
+    local db = IL.DB
+    if active and db.routeMode == "optimal" and seg == lastSeg and db.dynamicMobs ~= false and not E.Locked(seg) then
+        local gap = C.RequiredLevelGap(db)
+        if gap == 0 or C.MobWithinGap(active, IL.PlayerLevel(), gap) then return active end
     end
 end
 
@@ -103,8 +105,14 @@ end
 local function evaluate(m, level, records, samples, distance, dps, ctx)
     local id = m.npcID
     local lo,hi = m.lo,m.hi or m.lo
-    if not id or (m.n and m.n < 2) or not lo or lo <= 0 or hi < level-3 or lo > level+2 or hi > level+3
+    if not id or (m.n and m.n < 2) or not lo or lo <= 0 or lo > level+2 or hi > level+3
         or m.noPos or not valid(m.x,m.y) or m.kind=="c" or C.IsMobSkipped(m.name) then return end
+    -- 等级差已启用时，按所填差值筛选，保留经验值检查排除灰名怪。
+    if ctx.levelGap > 0 then
+        if not C.MeetsLevelGap(hi, level, ctx.levelGap) then return end
+    elseif hi < level - 3 then
+        return
+    end
     local rec = records and records[id]
     if (rec and rec.cn or m.clsCode or 0) ~= 0 then return end
     local hp = rec and rec.hp or m.hp
@@ -142,7 +150,8 @@ local function evaluate(m, level, records, samples, distance, dps, ctx)
     local rate = xp * math.max(0,900-travel) / math.max(1,cycle) * 4
     if rate <= 0 then return end
     local candidate={name=m.name, clientName=m.clientName, npcID=id, mapID=m.mapID or ctx.map, x=x, y=y,
-        lo=lo, hi=hi, rate=rate, samples=r and r.n or 0, travel=travel, canSkin=m.canSkin, score=rate}
+        lo=lo, hi=hi, rate=rate, samples=r and r.n or 0, travel=travel, canSkin=m.canSkin, score=rate,
+        preferredKind=ctx.preferHumanoid and m.kind=="h" and 1 or 0}
     candidate.cycle=cycle
     return candidate
 end
@@ -156,6 +165,8 @@ function E.Choose(seg, level, previous)
     if not selected and (level < seg.minL or level > seg.maxL) then return end
     local ctx = S and S.Context(level) or {}
     ctx.map,ctx.transfer=map,0
+    ctx.levelGap = C.RequiredLevelGap(IL.DB)
+    ctx.preferHumanoid = IL.DB.preferHumanoid == true
     if IL.Travel then
         local from=IL.Travel.PlayerMap()
         if from and from~=map then
@@ -203,13 +214,14 @@ function E.Choose(seg, level, previous)
         for _,v in ipairs(ranked) do S.Grade(v,ctx,v.cycle) end
     end
     table.sort(ranked,function(a,b)
+        if a.preferredKind~=b.preferredKind then return a.preferredKind>b.preferredKind end
         if a.score~=b.score then return a.score>b.score end
         if (a.canSkin==true)~=(b.canSkin==true) then return a.canSkin==true end
         return a.npcID<b.npcID
     end)
     local best=ranked[1]
     if not best then return end
-    if old then
+    if old and old.preferredKind == best.preferredKind then
         -- 同种怪换点也要超过 15%，否则沿用原坐标与对应的情报。
         if old.x~=previous.x or old.y~=previous.y then
             local travel=distance(previous.x,previous.y)+ctx.transfer
@@ -243,21 +255,37 @@ function E.RouteIndex(plan,index,level)
 end
 local function compareRoutes(level,db)
     preferred=nil
-    if not IL.Travel or db.routeMode~="optimal" or db.forceMap or db.dynamicMobs==false or level>=60 then return end
+    if not IL.Travel or db.routeMode~="optimal" or db.startLine=="Mining" or db.forceMap or db.dynamicMobs==false or level>=60 then return end
     local base,index,plan=C.GetOptimalRoute(level,db.faction)
     if not base or not plan or E.Locked(base) then return end
     local from=IL.Travel.PlayerMap()
     if not from then return end
     local dest=base.mapID or (base.steps[1] and base.steps[1].mapID)
+    local customPreference = C.RequiredLevelGap(db) > 0 or db.preferHumanoid == true
+    local main, evaluatedBase, best
     for i,alt in ipairs(plan) do
         local map=alt.mapID or (alt.steps[1] and alt.steps[1].mapID)
         if i~=index and map~=dest and (map==from or dest==from) and level>=alt.minL and level<=alt.maxL
             and not (db.startLine=="Shared" and level>=31 and alt.minL<31)
             and not E.Locked(alt) and IL.Travel.Estimate(from,map==from and dest or map,level,db.faction) then
-            local main,other=E.Choose(base,level),E.Choose(alt,level)
-            if main and other and other.score>main.score*(map==from and 1/1.15 or 1.15) then
+            if not evaluatedBase then main, evaluatedBase = E.Choose(base, level), true end
+            local other = E.Choose(alt,level)
+            local wins
+            if other then
+                if not main then
+                    wins = customPreference
+                elseif other.preferredKind ~= main.preferredKind then
+                    wins = other.preferredKind > main.preferredKind
+                else
+                    local threshold = map == from and 1/1.15 or 1.15
+                    wins = other.score > main.score * threshold
+                end
+            end
+            if wins and (not best or other.preferredKind > best.preferredKind
+                or (other.preferredKind == best.preferredKind and other.score > best.score)) then
                 preferred={seg=alt,index=i,level=level}
-                return
+                if not customPreference then return end
+                best=other
             end
         end
     end
@@ -284,7 +312,7 @@ function E.Refresh(level,reason)
     compareRoutes(level,db)
     local seg = C.GetActiveRoute(level,db.faction,db)
     local target
-    if seg and db.dynamicMobs ~= false and db.routeMode=="optimal" and not E.Locked(seg) then
+    if seg and not seg.mining and db.dynamicMobs ~= false and db.routeMode=="optimal" and not E.Locked(seg) then
         target = E.Choose(seg,level,not reselect and seg==lastSeg and active or nil)
     end
     local reorder = false

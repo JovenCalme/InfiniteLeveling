@@ -230,6 +230,11 @@ function TF.Refresh()
     if seg then
         local step = (IL.Nav and IL.Nav.GetAutoStep and IL.Nav.GetAutoStep()) or 1
         local p = IL.Nav.GetPoint and IL.Nav.GetPoint(seg, step, db.faction)
+        if not p and IL.Core.RequiredLevelGap(db) > 0 then
+            frame.line1:SetText("暂无符合等级差的目标")
+            frame.line2:SetText("可在路线优化中调整等级差")
+            return
+        end
         local pointName = IL.Clean((p and p.name) or seg.mob or "当前刷怪点")
         local lineW = frame.line1:GetWidth() or BASE_W
         IL.Truncate(frame.line1, pointName, lineW)

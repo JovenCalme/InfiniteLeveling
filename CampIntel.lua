@@ -5,6 +5,10 @@ IL.CampIntel = Intel
 
 -- 每张地图的营地按需加载，职业顺序对应原始推荐表。
 local maps = IL.Data.Tables("Intel", 4)
+-- 老营地表中 -1 代表海加尔山，地图预览必须使用无限服的真实 UiMap ID。
+local function rowsForMap(map)
+    return maps[map == 2482 and -1 or map] or {}
+end
 local flagNames = {
     "aoe", "dense", "safe", "dangerous", "single", "group", "fast", "caster",
     "ranged", "runner", "healer", "melee", "skinning", "pet", "cloth",
@@ -19,6 +23,9 @@ end
 
 -- 在地图上浏览所有营地。只有地点、怪种、等级、职业和阵营都符合时才影响自动推荐。
 local zones = IL.Data.Load("Intel-Zones") or {}
+for i, id in ipairs(zones) do
+    if id == -1 then zones[i] = 2482 end
+end
 Intel.zones = zones
 local classes = {DRUID=1,HUNTER=2,MAGE=3,PALADIN=4,PRIEST=5,ROGUE=6,SHAMAN=7,WARLOCK=8,WARRIOR=9}
 local function classIndex()
@@ -53,7 +60,7 @@ function Intel.Get(mapID,x,y,level,npcID)
     if type(mapID)~="number" or type(x)~="number" or type(y)~="number"
         or not (x>0 and x<100 and y>0 and y<100) then return end
     local best,second,nearest,class=nil,math.huge,math.huge,classIndex()
-    for _,row in ipairs(maps[mapID] or {}) do
+    for _,row in ipairs(rowsForMap(mapID)) do
         if row[1]>0 and eligible(row,level,class) and (not npcID or includes(row[12],npcID)) then
             local d=(x-row[1])^2+(y-row[2])^2
             if d<=row[3]^2 then
@@ -68,7 +75,7 @@ end
 -- 只在同种怪的代表点不在营地时补用已核对刷点，不能用攻略中心点替代刷点。
 function Intel.Point(map,id,x,y,level,distance)
     local best,sec,class=nil,math.huge,classIndex()
-    for _,row in ipairs(maps[map] or {}) do
+    for _,row in ipairs(rowsForMap(map)) do
         if row[15] and #row[15]>0 and eligible(row,level,class) then
             for _,pt in ipairs(row[15]) do
                 if pt[1]==id then
@@ -98,7 +105,7 @@ end
 
 function Intel.Guide(map,level,style,group)
     local list,class={},classIndex()
-    for index,row in ipairs(maps[map] or {}) do
+    for index,row in ipairs(rowsForMap(map)) do
         local info=describe(row,class)
         info.index,info.map=index,map
         if row[1]>0 then info.x,info.y=row[1],row[2] end

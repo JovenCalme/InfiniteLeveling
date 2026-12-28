@@ -16,8 +16,9 @@ IL.RouteLines = {
     { key="AllianceTeldrassil", name="联盟-泰达希尔线", faction="Alliance", races={"NightElf"}, desc="暗夜精灵起手:泰达希尔 1-12 -> 西部荒野 -> 赤脊山 -> 暮色 -> 尘泥 -> 塔纳利斯 -> 环形山 -> 冬泉" },
     { key="Shared", name="通用 31-60 主线", faction="All", races={}, desc="两阵营通用:荆棘谷/凄凉/菲拉斯 -> 艾萨拉/冬泉谷" },
     { key="GoldHumanoid", name="人形怪打钱线", faction="All", races={}, desc="全等级通用:专打人形怪(更常掉金币),人形密集/洞穴点,边升级边掉G", gold=true },
-    { key="HardcoreHorde", name="部落-一命模式", faction="Horde", races={}, hardcore=true, desc="一命模式:只打怪最高级<=人物-4(人物比怪高4级以上),6级起生效,按刷点密度选点" },
-    { key="HardcoreAlliance", name="联盟-一命模式", faction="Alliance", races={}, hardcore=true, desc="一命模式:只打怪最高级<=人物-4(人物比怪高4级以上),6级起生效,按刷点密度选点" },
+    { key="Mining", name="采矿打怪线", faction="All", races={}, mining=true, desc="5 级起从联盟矿区出发，沿途清怪采矿，56 级转海加尔山做任务。" },
+    { key="HardcoreHorde", name="部落-一命安全线", faction="Horde", races={}, hardcore=true, desc="6 级起推荐至少比你低 4 级的怪物，可进一步提高等级差。" },
+    { key="HardcoreAlliance", name="联盟-一命安全线", faction="Alliance", races={}, hardcore=true, desc="6 级起推荐至少比你低 4 级的怪物，可进一步提高等级差。" },
 }
 
 -- 种族 -> 起手线路(UnitRace 的 fileName)

@@ -150,7 +150,7 @@ local function check(toc)
         local first = line.hardcore and 6 or line.key == "Shared" and 31 or 1
         for l = first, line.key == "HordeTirisfal" and 30 or 60 do assert(levels[l], line.key .. l) end
     end
-    assert(#IL.RouteLines == 10 and segments == 166 and steps == 359)
+    assert(#IL.RouteLines == 11 and segments == 179 and steps == 373)
     print(("OK: %d rows, %d NPC IDs, %d spawns, %d camps, %d segments, %d steps"):format(
         rows, indices, points, camps, segments, steps))
     return IL

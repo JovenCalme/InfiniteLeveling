@@ -141,6 +141,11 @@ end
 for _, h in ipairs(keys(buckets)) do emit("Kind-" .. h, buckets[h]) end
 emit("Kind", #keys(kinds))
 
+-- Local routes survive a refresh of the upstream mob and route tables.
+assert(not src.Routes.Mining, "upstream now defines the local Mining route")
+local mining = assert(loadfile("tools/mining_route.lua"))(z)
+emit("Routes-Mining", mining)
+
 local toc = table.concat(preserved, "\n") .. "\n"
 toc = toc:gsub("## X%-IL%-Schema: 2\n", function(s)
     return s .. table.concat(generated, "\n") .. "\n"
@@ -158,6 +163,7 @@ for _, prefix in ipairs({"ALL","SCAN","SCANPTS","CAMPS","POINTS","MOBS","LEVELS"
     for m, t in pairs(z[prefix]) do compare(t, merged.ZoneData[prefix][m], prefix .. "/" .. m) end
 end
 for k, t in pairs(src.Routes) do compare(t, merged.Routes[k], k) end
+compare(mining, merged.Routes.Mining, "Mining")
 for name, kind in pairs(kinds) do assert(merged.MobType.Kind(name) == kind, name) end
 print("4.61.0 round trip OK")
 if toc == original then print("Already current"); return end

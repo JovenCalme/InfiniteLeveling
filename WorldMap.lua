@@ -1224,7 +1224,7 @@ function WM.PickCamp(mapID, camp)
     end
     local seg = IL.UI and IL.UI.CurrentSeg and IL.UI.CurrentSeg()
     local hi, npcID = camp[7] or camp[3], nil
-    if IL.Core.IsHardcore() then
+    if IL.Core.RequiredLevelGap() > 0 then
         for _, row in ipairs(IL.ZoneData.ALL[mapID] or {}) do
             if row[3] == camp[5] then
                 if npcID then npcID = nil; break end
@@ -1233,7 +1233,7 @@ function WM.PickCamp(mapID, camp)
             end
         end
         if not npcID or not IL.Nav.CanGuideMob(hi, seg, mapID, npcID) then
-            Notify("一命模式下，无法确认这处营地符合等级要求")
+            Notify("无法确认这处营地符合当前等级差要求")
             return false
         end
     end

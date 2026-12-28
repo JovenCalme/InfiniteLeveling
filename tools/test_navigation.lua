@@ -326,9 +326,9 @@ assert(IL.DB.startLine ~= "GoldHumanoid", "printing a line applied it")
 findButton("启用打钱路线").scripts.OnClick()
 assert(IL.DB.startLine == "GoldHumanoid")
 level = 5
-assert(chooseLine("一命模式") == menu, "choosing hardcore did not reuse the dropdown")
+assert(chooseLine("一命安全线") == menu, "choosing hardcore did not reuse the dropdown")
 assert(not IL.DB.hardcore and IL.DB.startLine == "GoldHumanoid", "browsing hardcore applied it")
-findButton("启用一命模式").scripts.OnClick()
+findButton("启用一命安全线").scripts.OnClick()
 assert(IL.DB.hardcore and IL.UI.CurrentSeg()==nil)
 assert(findButton("此线路已启用").disabled)
 findButton("全部路段").scripts.OnClick()
@@ -442,7 +442,17 @@ local function checkRouteChoices()
 
     local db = IL.DB
     local originalContinent, originalSeg = db.pickCont, IL.UI.CurrentSeg()
-    findButton("自选地图", openRouteChoices(IL_ModeSelect)):Click()
+    local routeModes = openRouteChoices(IL_ModeSelect)
+    local available = { ["自动升级"] = true, ["自选地图"] = true }
+    for _, row in ipairs(routeModes.rows) do
+        if row:IsVisible() then
+            local label = row:GetText()
+            assert(available[label], "unexpected option in the mode dropdown: " .. tostring(label))
+            available[label] = nil
+        end
+    end
+    assert(not next(available), "route modes are missing")
+    findButton("自选地图", routeModes):Click()
     findButton("卡利姆多", IL_RouteMenu):Click()
     assert(findButton("莫高雷", IL_RouteMenu))
     IL_RouteMenu:Click()
@@ -465,9 +475,9 @@ local function checkRouteChoices()
     local savedTarget, displayed = IL.TargetFrame, originalSeg
     IL.TargetFrame = {Refresh = function() displayed = IL.UI.CurrentSeg() end}
     level = 5
-    findButton("一命模式", openRouteChoices(IL_ModeSelect)):Click()
+    findButton("一命安全线", openRouteChoices(IL_LineSelect)):Click()
     assert(displayed == nil and not Nav.IsAutoRunning(), "unsafe target persisted until the next timer tick")
-    findButton("自动升级", openRouteChoices(IL_ModeSelect)):Click()
+    chooseRouteLine("HordeTirisfal")
     assert(displayed and displayed == IL.UI.CurrentSeg(), "restored target was not displayed immediately")
     IL.TargetFrame = savedTarget
     level = 6
@@ -480,6 +490,137 @@ local function checkRouteChoices()
 end
 checkRouteChoices()
 print("line selection preserves locks, pinned line context and Escape dismissal")
+
+local function checkMobPreferences()
+    local db = IL.DB
+    local levelBefore = level
+    local oldHumanoid, oldUseGap, oldGap = db.preferHumanoid, db.useLevelGap, db.levelGap
+    level = 20
+    IL.UI.Show()
+    findButton("路线", IL_MainFrame):Click()
+    chooseRouteLine("HordeTirisfal")
+    local original = IL.UI.CurrentSeg()
+    local inputs = IL.UI._inputs
+    local humanoid = assert(inputs.preferHumanoid, "missing humanoid preference")
+    local useGap = assert(inputs.useLevelGap, "missing level gap switch")
+    local gap = assert(inputs.levelGap, "missing level gap editor")
+    local function assertLinePreserved()
+        assert(db.startLine == "HordeTirisfal" and db.routeMode == "optimal" and not db.routeKey and not db.hardcore
+            and IL.UI.CurrentSeg() == original, "editing monster preferences changed the active line")
+        assert(not db.navFollow and not Nav.IsAutoRunning(), "editing preferences resumed stopped navigation")
+    end
+    local function commitGap(text, expected)
+        gap:SetText(text)
+        assert(gap:GetScript("OnEnterPressed"))(gap)
+        assert(db.levelGap == expected and tonumber(gap:GetText()) == expected,
+            "the gap editor did not store and reflect the expected value")
+        assertLinePreserved()
+    end
+    assert(humanoid:IsVisible() and useGap:IsVisible() and gap:IsVisible(), "preferences are hidden on the route tab")
+    assert(not humanoid:GetChecked() and not useGap:GetChecked(), "monster preferences should be opt-in")
+    assert(tonumber(gap:GetText()) == 4, "wrong default level gap")
+    humanoid:Click()
+    assert(humanoid:GetChecked() and db.preferHumanoid == true and not useGap:GetChecked())
+    assertLinePreserved()
+    useGap:Click()
+    assert(useGap:GetChecked() and db.useLevelGap == true and humanoid:GetChecked())
+    assertLinePreserved()
+    for _, value in ipairs({1, 59, 7}) do
+        commitGap(tostring(value), value)
+    end
+    for _, invalid in ipairs({"0", "60", "abc"}) do commitGap(invalid, 7) end
+    useGap:Click()
+    assert(not useGap:GetChecked() and db.useLevelGap ~= true and db.preferHumanoid == true and db.levelGap == 7)
+    humanoid:Click()
+    assert(not humanoid:GetChecked() and db.preferHumanoid ~= true)
+    assertLinePreserved()
+    db.preferHumanoid, db.useLevelGap, db.levelGap = oldHumanoid, oldUseGap, oldGap
+    db.startLine = "HordeDurotar"
+    level = levelBefore
+    IL.UI.SetRouteAuto()
+    IL_MainFrame:Hide()
+end
+checkMobPreferences()
+print("optional humanoid and level gap settings preserve the active line")
+
+local function checkMiningRoute()
+    local db = IL.DB
+    local originalFaction, originalRace = UnitFactionGroup, UnitRace
+    level = 6
+    IL.UI.Show()
+    findButton("路线", IL_MainFrame):Click()
+
+    local function assertMiningActive(faction)
+        local seg = assert(IL.UI.CurrentSeg(), "no active mining segment")
+        local point = assert(Nav.GetPoint(seg, 1, faction), "mining segment is missing its first waypoint")
+        assert(db.faction == faction and db.startLine == "Mining" and db.routeMode == "optimal")
+        assert(Core.GetSegKey(seg) == "Mining:2" and point.mapID == 1429 and point.npcID == 475)
+        assert(not db.navFollow and not Nav.IsAutoRunning(), "selecting the mining line resumed stopped navigation")
+    end
+
+    for _, player in ipairs({
+        {faction = "Horde", race = "Orc", starter = "HordeMulgore"},
+        {faction = "Alliance", race = "Human", starter = "AllianceLoch"},
+    }) do
+        UnitFactionGroup = function() return player.faction end
+        UnitRace = function() return player.race, player.race end
+        db.faction, db.startLine = player.faction, player.starter
+        IL.UI.SetRouteAuto()
+        local ordinary = IL.UI.CurrentSeg()
+        IL.UI.ShowRoutePicker()
+        chooseLine("采矿打怪线")
+        assert(db.startLine == player.starter and IL.UI.CurrentSeg() == ordinary and not db.navFollow,
+            "previewing the mining route changed the saved route or navigation")
+        findButton("启用采矿打怪线", IL_RoutePicker):Click()
+        assertMiningActive(player.faction)
+        IL_RoutePicker:Hide()
+        IL.UI.SetRouteAuto()
+        assert(db.startLine == player.starter and IL.UI.CurrentSeg() == ordinary)
+
+        findButton("采矿打怪线", openRouteChoices(IL_LineSelect)):Click()
+        assertMiningActive(player.faction)
+        findButton("人形怪打钱线", openRouteChoices(IL_LineSelect)):Click()
+        assert(db.startLine == "GoldHumanoid")
+        findButton("采矿打怪线", openRouteChoices(IL_LineSelect)):Click()
+        findButton("自动升级", openRouteChoices(IL_ModeSelect)):Click()
+        assertMiningActive(player.faction)
+        IL.UI.SetRouteAuto()
+        assert(db.startLine == player.starter and IL.UI.CurrentSeg() == ordinary,
+            "switching from mining through gold lost the saved starting line")
+    end
+
+    findButton("采矿打怪线", openRouteChoices(IL_LineSelect)):Click()
+    local early = IL.UI.CurrentSeg()
+    local useGap = IL.UI._inputs.useLevelGap
+    assertMiningActive(db.faction)
+    useGap:Click()
+    assert(not Nav.GetPoint(early, 1, db.faction) and not Nav.StartAuto(early, db.faction, true)
+        and not Nav.IsAutoRunning(), "mining navigation ignored the player's level gap")
+    useGap:Click()
+    assertMiningActive(db.faction)
+
+    level = 33
+    local later = assert(IL.UI.CurrentSeg())
+    assert(Core.GetSegKey(later) == "Mining:9" and later.minL == 33 and later.maxL == 38)
+    assert(Nav.SetFollow(true) and Nav.FollowActive(later, db.faction) and Nav.IsAutoRunning())
+    local first = assert(Nav.GetFocus())
+    assert(nativeWaypoint and nativeWaypoint.uiMapID == first.mapID)
+    assert(Nav.AdvanceAuto())
+    local second = assert(Nav.GetFocus())
+    assert(first.mapID == 1416 and second.mapID == 1416 and (first.x ~= second.x or first.y ~= second.y),
+        "Alterac navigation did not visit both mining stops")
+    assert(nativeWaypoint and nativeWaypoint.uiMapID == second.mapID)
+    Nav.SetFollow(false)
+    Nav.ClearFocus()
+    Nav.ClearMarks()
+    UnitFactionGroup, UnitRace = originalFaction, originalRace
+    db.faction, db.startLine = "Horde", "HordeDurotar"
+    IL.UI.SetRouteAuto()
+    IL_MainFrame:Hide()
+    level = 10
+end
+checkMiningRoute()
+print("mining route selection, preview, saved starting line and two-stop navigation passed")
 
 local function checkPicker()
     local b = CreateFrame("Button")
@@ -524,7 +665,7 @@ local function checkPicker()
     IL.Efficiency = nil
     IL.UI.ShowRoutePicker()
     local activeMenu = openLineMenu()
-    assert(findButton("一命模式", activeMenu).selected, "picker does not reflect the active route")
+    assert(findButton("一命安全线", activeMenu).selected, "picker does not reflect the active route")
     activeMenu:Hide()
     IL.DB.navFollow = false
     level = 10

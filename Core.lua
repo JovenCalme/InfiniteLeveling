@@ -231,9 +231,24 @@ function Core.IsHardcore(db)
     return db ~= nil and db.hardcore == true
 end
 
-function Core.HardcoreSafe(hi, level)
+function Core.LevelGapSetting(db)
+    local n = tonumber(db and db.levelGap)
+    return n and n >= 1 and n <= 59 and n == math.floor(n) and n or 4
+end
+
+function Core.RequiredLevelGap(db)
+    db = db or IL.DB
+    local gap = db and db.useLevelGap == true and Core.LevelGapSetting(db) or 0
+    return Core.IsHardcore(db) and math.max(4, gap) or gap
+end
+
+function Core.MeetsLevelGap(hi, level, gap)
     hi, level = tonumber(hi), tonumber(level)
-    return hi ~= nil and hi > 0 and level ~= nil and level >= 6 and hi <= level - 4
+    return hi ~= nil and hi > 0 and level ~= nil and hi <= level - gap
+end
+
+function Core.HardcoreSafe(hi, level)
+    return tonumber(level) ~= nil and tonumber(level) >= 6 and Core.MeetsLevelGap(hi,level,4)
 end
 
 local function HardcoreLineKey(faction)
@@ -241,25 +256,32 @@ local function HardcoreLineKey(faction)
 end
 
 function Core.HardcoreSegSafe(seg, level, db)
-    if not seg.hardcore or not Core.HardcoreSafe(seg.mobHi, level) then return false end
+    local gap = math.max(4, Core.RequiredLevelGap(db))
+    if not seg.hardcore or not level or level < 6 or not Core.MeetsLevelGap(seg.mobHi,level,gap) then return false end
     local key = Core.GetSegKey(seg)
     local range = key and db and db.campLv and db.campLv[key]
-    return not range or not range.hi or Core.HardcoreSafe(range.hi, level)
+    return not range or not range.hi or Core.MeetsLevelGap(range.hi,level,gap)
 end
 
-local function UsesGoldLine(db)
-    return db.startLine == "GoldHumanoid" and db.routeMode ~= "map"
+-- 这两条线路自带完整等级段，不参加普通路线的跨图推荐。
+function Core.IsSpecialLine(key)
+    return key == "GoldHumanoid" or key == "Mining"
+end
+
+local function SpecialLine(db)
+    if db.routeMode ~= "map" and Core.IsSpecialLine(db.startLine) then return db.startLine end
 end
 
 function Core.RouteModeName(db)
     db = db or IL.DB or {}
-    if Core.IsHardcore(db) then return "一命模式" end
+    if Core.IsHardcore(db) then return "一命安全线" end
     if db.routeMode == "map" or (db.forceMap and not db.routeKey) then return "手动选图" end
     if db.routeMode == "manual" then
         local line = Core.ParseRouteKey(db.routeKey)
-        return line == "GoldHumanoid" and "人形怪打钱线" or "手动选段"
+        if not Core.IsSpecialLine(line) then return "手动选段" end
+        return line == "Mining" and "采矿打怪线" or "人形怪打钱线"
     end
-    if UsesGoldLine(db) then return "人形怪打钱线" end
+    if SpecialLine(db) then return db.startLine == "Mining" and "采矿打怪线" or "人形怪打钱线" end
     return Core.PlanName(db.faction)
 end
 
@@ -270,8 +292,24 @@ function Core.GetLineDef(key)
     return nil
 end
 
+local miningPlan
 function Core.GetLineSegs(key)
-    return (IL.Routes and IL.Routes[key]) or {}
+    local route = (IL.Routes and IL.Routes[key]) or {}
+    if key ~= "Mining" or not route[1] or not UnitRace then return route end
+    if miningPlan then return miningPlan end
+    -- 录像只要求在出生地打到 5 级，复用本角色起手点，保留原路线和存档键。
+    local _, _, raceLine = Core.GetRaceInfo()
+    local first = raceLine and IL.Routes[raceLine] and IL.Routes[raceLine][1]
+    if not first or not first.steps[1] then return route end
+    local step = first.steps[1]
+    miningPlan = {unpack(route)}
+    local start = {}
+    for k, v in pairs(route[1]) do start[k] = v end
+    start.map, start.mapName, start.mapID = first.map, first.mapName, step.mapID
+    start.mob, start.mobLo, start.mobHi = step.name:gsub("^.-%-", ""), step.lvLo, step.lvHi
+    start.steps = { step }
+    miningPlan[1] = start
+    return miningPlan
 end
 
 -- 某阵营可用的线路(含两阵营通用的 31-60 段)
@@ -281,12 +319,12 @@ function Core.GetLines(faction, db)
     local special
     if Core.IsHardcore(db) then
         special = HardcoreLineKey(faction)
-    elseif UsesGoldLine(db) then
-        special = "GoldHumanoid"
+    else
+        special = SpecialLine(db)
     end
     local out = {}
     for _, l in ipairs(IL.RouteLines or {}) do
-        if l.key == special or (not special and not l.hardcore and not l.gold
+        if l.key == special or (not special and not l.hardcore and not Core.IsSpecialLine(l.key)
             and (l.faction == "All" or l.faction == faction)) then
             out[#out + 1] = l
         end
@@ -497,7 +535,7 @@ end
 function Core.GetRouteByKey(key)
     local listName, idx = Core.ParseRouteKey(key)
     if not listName then return nil end
-    local list = IL.Routes[listName]
+    local list = Core.GetLineSegs(listName)
     if type(list) ~= "table" or not list[idx] then return nil end
     return list[idx], idx, list
 end
@@ -675,7 +713,7 @@ end
 
 local function IsOrdinaryLine(key, faction)
     local def = Core.GetLineDef(key)
-    return def and not def.gold and not def.hardcore
+    return def and not Core.IsSpecialLine(key) and not def.hardcore
         and (def.faction == "All" or not faction or def.faction == faction)
 end
 
@@ -683,7 +721,7 @@ local function RestoreOrdinaryLine(db)
     local saved = db.ordinaryStartLine
     db.ordinaryStartLine = nil
     if IsOrdinaryLine(db.startLine, db.faction) then return end
-    if db.startLine == "GoldHumanoid" and IsOrdinaryLine(saved, db.faction) then
+    if Core.IsSpecialLine(db.startLine) and IsOrdinaryLine(saved, db.faction) then
         db.startLine = saved
         return
     end
@@ -698,17 +736,21 @@ function Core.UseOptimalRoute()
     return IL.DB.startLine
 end
 
-function Core.SetGoldLine()
-    if #Core.GetLineSegs("GoldHumanoid") == 0 then return false end
+function Core.SetSpecialLine(key)
+    if not Core.IsSpecialLine(key) or #Core.GetLineSegs(key) == 0 then return false end
     IL.DB = IL.DB or {}
-    if IL.DB.startLine ~= "GoldHumanoid" then
+    if not Core.IsSpecialLine(IL.DB.startLine) then
         RestoreOrdinaryLine(IL.DB)
         IL.DB.ordinaryStartLine = IL.DB.startLine
     end
-    IL.DB.startLine = "GoldHumanoid"
+    IL.DB.startLine = key
     IL.DB.hardcore = false
     ResetRouteSelection(IL.DB)
     return true
+end
+
+function Core.SetGoldLine()
+    return Core.SetSpecialLine("GoldHumanoid")
 end
 
 function Core.SetHardcore(on)
@@ -871,24 +913,28 @@ local function ValidPoint(pt)
         and type(pt[2]) == "number" and pt[2] > 0 and pt[2] <= 100
 end
 
-function Core.HardcoreMobSafe(mob, level)
-    if not mob or not Core.HardcoreSafe(mob.hi, level) then return false end
+function Core.MobWithinGap(mob, level, gap)
+    if not mob or not Core.MeetsLevelGap(mob.hi, level, gap) then return false end
     local name = mob.name
     if not name and mob.npcID and IL.Data then
         local row, map = IL.Data.NPC(mob.npcID, mob.mapID)
         if row and map == mob.mapID then
-            if not Core.HardcoreSafe(row[2], level) then return false end
+            if not Core.MeetsLevelGap(row[2], level, gap) then return false end
             name = row[3]
         end
     end
     local points = PersonalPoints(mob.mapID)
     local pt = points and (points[mob.npcID] or points[name])
-    if type(pt) == "table" and (pt[4] or pt[3]) and not Core.HardcoreSafe(pt[4] or pt[3], level) then return false end
+    if type(pt) == "table" and (pt[4] or pt[3]) and not Core.MeetsLevelGap(pt[4] or pt[3], level, gap) then return false end
     local scan = type(ILRDB) == "table" and ILRDB.scan
     local maps = type(scan) == "table" and scan.maps
     local entry = type(maps) == "table" and maps[mob.mapID]
     local observed = type(entry) == "table" and type(entry.mobs) == "table" and entry.mobs[mob.npcID]
-    return type(observed) ~= "table" or not observed.hi or Core.HardcoreSafe(observed.hi, level)
+    return type(observed) ~= "table" or not observed.hi or Core.MeetsLevelGap(observed.hi, level, gap)
+end
+
+function Core.HardcoreMobSafe(mob, level)
+    return level and level >= 6 and Core.MobWithinGap(mob, level, math.max(4, Core.RequiredLevelGap()))
 end
 
 -- 本段等级范围内所有可打怪种(按刷点数从多到少)
@@ -903,6 +949,8 @@ function Core.GetSegMobs(seg, scope)
         or tonumber(seg.minL) or 1
     local hardcore = seg.hardcore or Core.IsHardcore()
     if hardcore and plv < 6 then return {} end
+    local gap = math.max(hardcore and 4 or 0, Core.RequiredLevelGap())
+    local preferHuman = IL.DB and IL.DB.preferHumanoid == true
 
     -- 缓存必须带玩家等级:颜色和排序都是按当前等级算的,
     -- 不带等级的话升一级后列表还是旧颜色(电角蜥蜴 22 级黄、23 级该绿,却一直不变)
@@ -913,7 +961,7 @@ function Core.GetSegMobs(seg, scope)
         local level = name and IL.APINum(UnitLevel, "target")
         if level and level > 0 then
             tName, tLv = name, level
-            if hardcore and IL.NpcIdOf then tId = IL.NpcIdOf("target") end
+            if gap > 0 and IL.NpcIdOf then tId = IL.NpcIdOf("target") end
         end
     end
 
@@ -921,9 +969,9 @@ function Core.GetSegMobs(seg, scope)
     local gold = lineKey == "GoldHumanoid"
     local key = (segKey or tostring(seg))
         .. "|" .. tostring(scope) .. "|L" .. tostring(plv)
-        .. "|T" .. tostring(tName) .. ":" .. tostring(tLv)
-    -- 一命列表立即响应扫描器记录的新最高怪级。
-    if not hardcore and mobCache[key] then return mobCache[key] end
+        .. "|T" .. tostring(tName) .. ":" .. tostring(tLv) .. (preferHuman and "|H" or "")
+    -- 等级限制立即响应扫描器记录的新最高怪级。
+    if gap == 0 and mobCache[key] then return mobCache[key] end
 
     -- 判色:默认用 DB 里的最低等级;如果某只怪正好是你的当前目标,
     -- 就用它的真实等级(和游戏里 tooltip/姓名板看到的是同一只、同一级)
@@ -982,7 +1030,7 @@ function Core.GetSegMobs(seg, scope)
                 if sc0 then
                     lo0 = tonumber(sc0[1]) or lo0
                     local scanHi = tonumber(sc0[2])
-                    if hardcore and hi0 and scanHi then hi0 = math.max(hi0, scanHi)
+                    if gap > 0 and hi0 and scanHi then hi0 = math.max(hi0, scanHi)
                     else hi0 = scanHi or hi0 end
                     if type(sc0[3]) == "string" and sc0[3] ~= "" then nm0 = sc0[3] end
                     local sx, sy = tonumber(sc0[7]), tonumber(sc0[8])
@@ -993,7 +1041,7 @@ function Core.GetSegMobs(seg, scope)
                     end
                 end
                 if lo0 and hi0 and nm0 and nm0 ~= "" then
-                    if hardcore then
+                    if gap > 0 then
                         knownHigh[nm0] = math.max(knownHigh[nm0] or 0, hi0)
                         knownHigh[e[3]] = math.max(knownHigh[e[3]] or 0, hi0)
                         if id0 then knownHighId[id0] = hi0 end
@@ -1143,7 +1191,7 @@ function Core.GetSegMobs(seg, scope)
                 end
             end
         end
-        if hardcore then
+        if gap > 0 then
             local safe = {}
             for _, mob in ipairs(out) do
                 local pt = personalPoints[mob] or (mapPts and mapPts[mob.name])
@@ -1152,10 +1200,11 @@ function Core.GetSegMobs(seg, scope)
                 local isTarget = tId and mob.npcID == tId
                     or not tId and tName and (tName == mob.name or tName == mob.clientName)
                 mob.hi = math.max(mob.hi, ptHi or 0, dbHigh or 0, (isTarget and tLv) or 0)
-                if Core.HardcoreMobSafe(mob, plv) then safe[#safe + 1] = mob end
+                if Core.MobWithinGap(mob, plv, gap) then safe[#safe + 1] = mob end
             end
             out = safe
-        elseif gold then
+        end
+        if gold then
             local humanoids = {}
             for _, mob in ipairs(out) do
                 if mob.kind == "h" then humanoids[#humanoids + 1] = mob end
@@ -1165,6 +1214,7 @@ function Core.GetSegMobs(seg, scope)
 
         -- 排序:先按等级分档(黄 -> 绿 -> 橙 -> 灰 -> 红),同档有坐标的优先,再可剥皮,最后刷点数
         table.sort(out, function(a, b)
+            if preferHuman and (a.kind == "h") ~= (b.kind == "h") then return a.kind == "h" end
             local ta, tb = a.lvTier or 0, b.lvTier or 0
             if ta ~= tb then return ta < tb end
             -- 有刷点的排前面(能直接导航),无刷点的排同档最后
@@ -1191,7 +1241,7 @@ function Core.GetSegMobs(seg, scope)
     end
     -- 默认第一行与导航首步一致。只移动本次列表内的怪，保留过滤和其余排序。
     -- 传入已生成的列表，避免匹配时递归取缓存。
-    if not seg.synthetic and #out > 1 then
+    if not seg.synthetic and #out > 1 and (not preferHuman or seg.mining or out[1].kind ~= "h") then
         local step = seg.steps and seg.steps[1]
         local mob, idx = Core.MatchSegMob(seg, step, out)
         if not mob and not (step and step.npcID) then
@@ -1227,7 +1277,7 @@ function Core.GetSegMobs(seg, scope)
             end
         end
     end
-    if hardcore then return out end
+    if gap > 0 then return out end
     -- key 里带了"目标名/目标等级",换目标就会新增一整张图的怪列表;
     -- 不设上限会一直堆.超过 200 条就整体清空重建(代价远小于堆内存).
     if mobCacheCount >= 200 then
@@ -1381,14 +1431,15 @@ function Core.GetMobName(seg)
     local key, _, lineKey = Core.GetSegKey(seg)
     local pick = key and IL.DB and IL.DB.mobPick and IL.DB.mobPick[key]
     local hardcore = seg.hardcore or Core.IsHardcore()
-    if pick and pick ~= "" and (not hardcore and lineKey ~= "GoldHumanoid" or Core.GetMobPoint(seg, pick)) then
+    local limited = hardcore or Core.RequiredLevelGap() > 0
+    if pick and pick ~= "" and (not limited and lineKey ~= "GoldHumanoid" or Core.GetMobPoint(seg, pick)) then
         return pick
     end
     local target = IL.Efficiency and IL.Efficiency.Get(seg)
-    if target and not hardcore then return target.name end
+    if target and not hardcore and (not limited or Core.MobWithinGap(target, IL.PlayerLevel(), Core.RequiredLevelGap())) then return target.name end
     local mobs = Core.GetSegMobs(seg)
     if mobs and mobs[1] and mobs[1].name then return mobs[1].name end
-    if not hardcore then return seg.mob end
+    if not limited then return seg.mob end
 end
 
 -- 玩家在路线页点选某种怪;name 为空表示恢复默认
@@ -1396,7 +1447,7 @@ function Core.SetMobPick(seg, name, mapID, npcID)
     local key, _, lineKey = Core.GetSegKey(seg)
     if not key then return false end
     mapID, npcID = tonumber(mapID), tonumber(npcID)
-    if name and name ~= "" and (seg.hardcore or Core.IsHardcore() or lineKey == "GoldHumanoid")
+    if name and name ~= "" and (seg.hardcore or Core.RequiredLevelGap() > 0 or lineKey == "GoldHumanoid")
         and not FindPickedMob(seg, name, mapID, npcID) then return false end
     IL.DB = IL.DB or {}
     IL.DB.mobPick = IL.DB.mobPick or {}
@@ -1489,14 +1540,15 @@ function Core.BuildOptimalPlan(faction, db)
         local key = HardcoreLineKey(faction)
         return Core.GetLineSegs(key), key
     end
-    if UsesGoldLine(db) then
-        return Core.GetLineSegs("GoldHumanoid"), "GoldHumanoid"
+    local special = SpecialLine(db)
+    if special then
+        return Core.GetLineSegs(special), special
     end
     local cacheKey = tostring(faction or "") .. "|" .. tostring(db.startLine or "")
     local hit = planCache[cacheKey]
     if hit then return hit[1], hit[2] end
     local def = db.startLine and Core.GetLineDef(db.startLine)
-    if not def or def.hardcore or def.gold or (def.faction ~= "All" and faction and def.faction ~= faction) then
+    if not def or def.hardcore or Core.IsSpecialLine(def.key) or (def.faction ~= "All" and faction and def.faction ~= faction) then
         def = RaceStarter(faction)
     end
     local lineKey = def and def.key or nil

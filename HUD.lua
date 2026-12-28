@@ -1047,7 +1047,7 @@ function HUD.Refresh()
             message = state.level < 6 and "6 级起提供安全怪点" or "暂无安全怪点"
         end
         Summary("state", message)
-        texts.line:SetText(hardcore and "一命模式" or "")
+        texts.line:SetText(hardcore and "一命安全线" or "")
     end
 
     local skin = IL.Skin and IL.Skin.Get()

@@ -1267,9 +1267,9 @@ SlashCmdList["INFINITELEVELING"] = function(msg)
                     print("[纯打怪升级] 当前阵营无法选择这条一命路线")
                     return
                 end
-            elseif def.gold then
-                if not IL.Core.SetGoldLine() then
-                    print("[纯打怪升级] 打钱路线数据未加载")
+            elseif IL.Core.IsSpecialLine(def.key) then
+                if not IL.Core.SetSpecialLine(def.key) then
+                    print("[纯打怪升级] " .. def.name .. "数据未加载")
                     return
                 end
             else

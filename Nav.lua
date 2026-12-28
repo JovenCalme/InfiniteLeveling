@@ -36,6 +36,7 @@ local MAP_ID = {
     ["菲拉斯"]=1444, ["尘泥沼泽"]=1445, ["塔纳利斯"]=1446, ["艾萨拉"]=1447,
     ["费伍德森林"]=1448, ["安戈洛环形山"]=1449, ["月光林地"]=1450, ["冬泉谷"]=1452,
     ["希利苏斯"]=1451, ["泰达希尔"]=1438,
+    ["海加尔山"]=2482,
     -- v4.9.8 补:MobLevels 里有、原来漏掉的三张图(数据来自 QuestieDB)
     ["逆风小径"]=1430, ["泽弗拉斯岛"]=2521, ["河谷"]=2548,
     ["闪光平原"]=1441,  -- 闪光平原是千针石林的子区域,用其母图
@@ -445,14 +446,26 @@ local function HardcoreRoute(seg)
     return (seg and seg.hardcore) or (IL.Core.IsHardcore and IL.Core.IsHardcore())
 end
 
+local function LevelRestricted(seg)
+    return HardcoreRoute(seg) or IL.Core.RequiredLevelGap() > 0
+end
+
 function Nav.CanGuideMob(hi, seg, mapID, npcID)
-    if not HardcoreRoute(seg) then return true end
+    if not LevelRestricted(seg) then return true end
     local level = IL.PlayerLevel and IL.PlayerLevel()
     if seg and seg.hardcore and not IL.Core.HardcoreSegSafe(seg, level, IL.DB) then return false end
-    if mapID and npcID then
-        return IL.Core.HardcoreMobSafe({ hi = hi, mapID = mapID, npcID = npcID }, level)
+    local gap = IL.Core.RequiredLevelGap()
+    if HardcoreRoute(seg) then
+        if not level or level < 6 then return false end
+        gap = math.max(4, gap)
+    elseif seg and seg.mining and mapID == 2482 and not npcID and not hi then
+        -- 末段仅是任务区路标，没有关联的怪物。
+        return true
     end
-    return IL.Core.HardcoreSafe(hi, level)
+    if mapID and npcID then
+        return IL.Core.MobWithinGap({ hi = hi, mapID = mapID, npcID = npcID }, level, gap)
+    end
+    return IL.Core.MeetsLevelGap(hi, level, gap)
 end
 
 -- 导航到指定坐标:优先自绘箭头,同时设原生路点作为地图/小地图指示
@@ -601,7 +614,7 @@ local saveConfirm = {}
 
 function Nav.SaveHere(seg, stepIndex, faction)
     if HardcoreRoute(seg) then
-        Notify("一命模式使用已知等级的怪点，无法保存自定义坐标")
+        Notify("一命安全线使用已知等级的怪点，无法保存自定义坐标")
         return false
     end
     local uiMapID, x, y = Nav.GetPlayerPos()
@@ -794,7 +807,7 @@ function Nav.GetPoint(seg, stepIndex, faction)
         local segKey = IL.Core.GetSegKey and IL.Core.GetSegKey(seg) or "?"
         local key = string.format("%s-%d", segKey, stepIndex)
         local cp = IL.DB.customPoints[key]
-        if cp then
+        if cp and Nav.CanGuideMob(cp.lvHi or (s and s.lvHi), seg, cp.mapID, s and s.npcID) then
             return {
                 mapID = cp.mapID, x = cp.x, y = cp.y,
                 mapName = cp.mapName or (s and s.mapName) or (seg and seg.mapName),
@@ -843,12 +856,12 @@ local function FindAutoPoint(seg, index, faction)
         local i = (index + offset - 1) % #seg.steps + 1
         local p = Nav.GetPoint(seg, i, faction)
         if p and p.x and p.y then return p, i end
-        if not HardcoreRoute(seg) then return end
+        if not LevelRestricted(seg) then return end
     end
 end
 
 local function ClearUnsafeTarget()
-    if not HardcoreRoute() then return end
+    if not LevelRestricted() then return end
     local function unsafe(point)
         return point and (point.seg or point.mobRoute)
             and not Nav.CanGuideMob(point.mobHi, point.seg, point.mapID, point.npcID)
@@ -936,8 +949,8 @@ function Nav.StartAuto(seg, faction, silent, resumeIndex)
         if not silent then Notify("路线暂无怪点") end
         return false
     end
-    if HardcoreRoute(seg) and not FindAutoPoint(seg, resumeIndex or 1, faction) then
-        if not silent then Notify("一命模式暂无安全怪点") end
+    if LevelRestricted(seg) and not FindAutoPoint(seg, resumeIndex or 1, faction) then
+        if not silent then Notify("当前路段没有符合等级差的怪点") end
         return false
     end
     if not (C_Timer and C_Timer.NewTicker) then return false end

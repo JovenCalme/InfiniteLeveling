@@ -1,6 +1,7 @@
 -- Run from the addon directory with Lua 5.1.
 local level = 40
 sort = table.sort
+floor, max, min = math.floor, math.max, math.min
 local IL = { DB = { faction = "Horde", startLine = "HordeDurotar", routeMode = "optimal" } }
 IL.PlayerLevel = function() return level end
 function UnitRace() return "Orc", "Orc" end
@@ -136,6 +137,39 @@ assert(pinned and pinned.npcID == 4, "filtering the list lost the locked navigat
 C.SetMobScope("map")
 ordinary.minL = 31
 
+-- Preferred monster types reorder eligible candidates, while the level gap is a strict filter.
+local function AssertRouteOptimization()
+    IL.DB = { faction = "Horde", startLine = "HordeDurotar", routeMode = "optimal", mobScope = "map" }
+    IL.ZoneData.health = { [1] = 200, [2] = 2000, [3] = 300, [4] = 10000 }
+    assert(loadfile("Efficiency.lua"))("InfiniteLeveling", IL)
+    local efficiency = IL.Efficiency
+    C.ClearMobCache()
+    local previous = assert(efficiency.Choose(ordinary, level))
+    assert(previous.npcID == 3, "ordinary recommendation must favor the higher XP rate")
+    IL.DB.preferHumanoid = true
+    C.ClearMobCache()
+    local human = assert(efficiency.Choose(ordinary, level, previous))
+    assert(human.npcID == 4, "eligible humanoid must outrank the previous non-humanoid")
+    assert(human.alternatives[1].npcID == 3, "non-humanoid must remain an eligible fallback")
+
+    IL.DB.useLevelGap, IL.DB.levelGap = true, 4
+    C.ClearMobCache()
+    efficiency.Refresh(level, "style")
+    local safe = assert(efficiency.Get(ordinary), "compatible monsters more than three levels lower must be considered")
+    assert(safe.npcID == 1 and safe.hi == 35, "the highest monster level must fit the selected gap")
+    ILRDB = { scan = { maps = { [1] = { mobs = { [1] = { hi = 37 } } } } } }
+    assert(not efficiency.Get(ordinary), "updated scan must block a cached recommendation")
+    C.ClearMobCache()
+    efficiency.Refresh(level, "style")
+    assert(efficiency.Get(ordinary).npcID == 2, "same-name fallback must use its own known level")
+    IL.DB.levelGap = 6
+    C.ClearMobCache()
+    efficiency.Refresh(level, "style")
+    assert(not efficiency.Get(ordinary), "no recommendation may exceed the stricter gap")
+    ILRDB = nil
+end
+AssertRouteOptimization()
+
 -- Exercise the packaged routes through the same decoder that WoW uses.
 local metadata = {}
 for line in io.lines("InfiniteLeveling.toc") do
@@ -197,7 +231,6 @@ for _, faction in ipairs({ "Horde", "Alliance" }) do
     end
 end
 -- Ordinary routes must still feed the local travel, camp and XP efficiency systems.
-floor, max, min = math.floor, math.max, math.min
 for _, module in ipairs({"Travel", "CampIntel", "Strategy", "Efficiency"}) do
     assert(loadfile(module .. ".lua"))("InfiniteLeveling", merged)
 end
@@ -233,3 +266,30 @@ assert(newGold ~= oldGold and newGold.humanoid, "leveling past a pinned gold seg
 assert(mergedCore.UseOptimalRoute() == "HordeMulgore")
 assert(mergedCore.XPDeltaToBase(250, 250) == 125)
 print("OK: 360 ordinary level choices, 120 shared level choices, 110 hardcore levels, 30 gold segments, spawn fallback, mob picks and XP")
+
+for _, player in ipairs({ { "Horde", "Orc", 1411 }, { "Alliance", "Human", 1429 } }) do
+    local faction, race, startingMap = unpack(player)
+    UnitRace = function() return race, race end
+    local addon = { Routes = merged.Routes, RouteLines = merged.RouteLines, RaceLine = merged.RaceLine,
+        ZoneData = merged.ZoneData, DB = { faction = faction, routeMode = "optimal" } }
+    assert(loadfile("Core.lua"))("InfiniteLeveling", addon)
+    local core = addon.Core
+    assert(core.SetSpecialLine("Mining"))
+    local plan = core.BuildOptimalPlan(faction)
+    assert(#plan == 13 and plan[1].mapID == startingMap)
+    for playerLevel = 1, 60 do
+        level = playerLevel
+        local hits = 0
+        for _, seg in ipairs(plan) do
+            if level >= seg.minL and level <= seg.maxL then hits = hits + 1 end
+        end
+        assert(hits == 1, "mining segments must cover each player level exactly once")
+        local selected = assert(core.GetActiveRoute(level, faction))
+        assert(selected.mining and selected.minL <= level and selected.maxL >= level)
+        assert(core.GetRouteByKey(core.GetSegKey(selected)) == selected)
+        if level >= 56 then
+            assert(selected.mapID == 2482 and selected.steps[1].mapID == 2482, "Hyjal must use its live UiMap ID")
+        end
+    end
+end
+print("OK: humanoid fallback, strict monster level gap, 120 mining level choices and Hyjal map ID")

@@ -829,9 +829,14 @@ function UI.BuildCampGuide(parent,mobPanel)
     function UI.UpdateCampGuide(delta)
         local seg=UI.CurrentSeg()
         local map=seg and (seg.mapID or seg.steps and seg.steps[1] and seg.steps[1].mapID)
-        if home~=map then zone,home,page=map,map,1 end
+        if home~=map then
+            -- 海加尔山目前只有任务营地，没有可列出的静态怪物刷点。
+            if map == 2482 or home == 2482 then guide:SetShown(map == 2482) end
+            zone,home,page=map,map,1
+        end
         local opened=guide:IsShown()
-        if not opened then mobPanel:SetShown(seg ~= nil) end
+        toggle:SetShown(map ~= 2482)
+        mobPanel:SetShown(not opened and seg ~= nil)
         if layoutRefs.emptyRoute then layoutRefs.emptyRoute:SetShown(not opened and not seg) end
         toggle:SetSelected(opened)
         toggle:SetText(opened and "返回怪物" or "营地指南")
@@ -1081,7 +1086,8 @@ local function LineChoices()
     for _, line in ipairs(IL.RouteLines or {}) do
         if line.faction == "All" or line.faction == IL.DB.faction then
             local name = line.name:gsub("^部落%-", ""):gsub("^联盟%-", "")
-            local kind = line.hardcore and "6 级起" or line.gold and "打钱" or line.faction == "All" and "通用" or "起手线"
+            local kind = line.hardcore and "6 级起" or line.gold and "打钱" or line.mining and "联盟矿区起步"
+                or line.faction == "All" and "通用" or "起手线"
             options[#options+1] = {line.key, name, kind}
         end
     end
@@ -1093,6 +1099,7 @@ local function ApplyLine(key)
     if not def then return end
     if def.hardcore then UI.SetSpecialRoute("hardcore"); return end
     if def.gold then UI.SetSpecialRoute("gold"); return end
+    if def.mining then UI.SetSpecialRoute("mining"); return end
     IL.DB.startLine = key
     UI.SetRouteAuto()
 end
@@ -1104,9 +1111,7 @@ local function CurrentLine(db)
 end
 
 local function RouteMode(db)
-    if IL.Core.IsHardcore(db) then return "hardcore" end
     if db.routeMode == "map" or (db.forceMap and not db.routeKey) then return "map" end
-    if db.startLine == "GoldHumanoid" then return "gold" end
     return "optimal"
 end
 
@@ -1148,8 +1153,6 @@ end
 
 local modeChoices = {
     {"optimal", "自动升级", "随等级换段"},
-    {"gold", "打钱路线", "优先人形怪"},
-    {"hardcore", "一命模式", "只选比你至少低 4 级的怪物"},
     {"map", "自选地图", "选图后生效"},
 }
 local function SelectMode(owner)
@@ -1157,7 +1160,7 @@ local function SelectMode(owner)
     OpenChoices(owner, modeChoices, not db.routeKey and RouteMode(db), function(mode)
         if mode == "map" then SelectMap(owner); return end
         if mode == RouteMode(db) and not db.forceMap and not db.routeKey then return end
-        if mode == "optimal" then UI.SetRouteAuto() else UI.SetSpecialRoute(mode) end
+        if db.routeKey then ApplyLine(CurrentLine(db)) else UI.SetRouteAuto() end
     end)
 end
 
@@ -1177,7 +1180,8 @@ local function SelectSegment(owner)
     local plan = IL.Core.BuildOptimalPlan(db.faction, {startLine = line, routeMode = "optimal"})
     local options = {{"follow", "按等级自动换段", db.routeKey and "取消固定" or "已启用"}}
     for _, seg in ipairs(plan) do
-        options[#options+1] = {IL.Core.GetSegKey(seg), seg.map, string.format("%d–%d 级", seg.minL, seg.maxL)}
+        local area = seg.mining and seg.spots or seg.map
+        options[#options+1] = {IL.Core.GetSegKey(seg), area, string.format("%d–%d 级", seg.minL, seg.maxL)}
     end
     OpenChoices(owner, options, db.routeKey or "follow", function(key)
         if IL.Core.IsHardcore(db) or key == db.routeKey then return end
@@ -2084,7 +2088,7 @@ local function BuildHelpPage(p)
     CreateText(p, "helpStep1", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -28):SetText(
         "1. 输入 /il 打开面板，点追踪框右侧的 + 展开明细。")
     CreateText(p, "helpStep2", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -50):SetText(
-        "2. 在「路线」选择自动升级、打钱或一命。打开路线库可预览和固定路段。")
+        "2. 从「线路」选择升级、打钱、一命或采矿线，在「路线优化」设置人形优先和等级差。")
     CreateText(p, "helpStep3", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -72):SetText(
         "3. 在「记录」页点击已完成的等级，回顾战斗用时与击杀数。")
     CreateText(p, "helpStep4", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -94):SetText(
@@ -2234,6 +2238,70 @@ local function ToggleSwitch(parent, text, width, onChange)
 end
 
 
+local function DisplaySavedValue(box)
+    local value = IL.Text(box, 12)
+    value:SetPoint("CENTER")
+    local function paintValue()
+        local p = IL.Palette()
+        value:SetTextColor(unpack(p.ink))
+        if not box:HasFocus() then box:SetTextColor(0,0,0,0) end
+    end
+    IL.OnPalette(value, paintValue)
+    box:HookScript("OnEnter", paintValue)
+    box:HookScript("OnLeave", paintValue)
+    box:HookScript("OnEditFocusGained", function(self)
+        value:Hide()
+        self:SetTextColor(unpack(IL.Palette().ink))
+        self:HighlightText()
+    end)
+    box:HookScript("OnEditFocusLost", function(self)
+        self:SetTextColor(0,0,0,0)
+        value:Show()
+    end)
+    return value
+end
+
+local function BuildRouteOptions(parent)
+    local function apply()
+        IL.Core.ClearMobCache()
+        if IL.Efficiency then IL.Efficiency.Refresh(IL.PlayerLevel(), "style") end
+        UI.ApplyRoute(UI.CurrentSeg(), false, true)
+    end
+    local function toggle(key, title, x, width)
+        local b = ToggleSwitch(parent, title, width, function(on)
+            IL.DB[key] = on
+            apply()
+        end)
+        b:SetPoint("TOPLEFT", x, -114)
+        inputs[key] = b
+    end
+    CreateText(parent, "optimization", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 16, -120)
+    fs.optimization:SetText("路线优化")
+    toggle("preferHumanoid", "人形优先", 86, 164)
+    toggle("useLevelGap", "怪物至少比我低", 262, 202)
+    local edit = CreateInput(parent, "levelGap", 52, true)
+    edit:SetPoint("TOPLEFT", 474, -114)
+    CreateText(parent, "gapUnit", 12, C.text[1], C.text[2], C.text[3], "TOPLEFT", 536, -120)
+    fs.gapUnit:SetText("级")
+    local function commit(self)
+        local value = tonumber(self:GetText())
+        if not value or value < 1 or value > 59 or value ~= math.floor(value) then
+            print("[纯打怪升级] 等级差请填 1 到 59 的整数。")
+            self:SetText(tostring(IL.Core.LevelGapSetting(IL.DB)))
+        elseif value ~= IL.Core.LevelGapSetting(IL.DB) then
+            IL.DB.levelGap = value
+            if IL.DB.useLevelGap then apply() else UI.Refresh() end
+        end
+    end
+    edit:HookScript("OnEditFocusLost", commit)
+    edit:SetScript("OnEnterPressed", function(self) commit(self); self:ClearFocus() end)
+    edit:SetScript("OnEscapePressed", function(self)
+        self:SetText(tostring(IL.Core.LevelGapSetting(IL.DB)))
+        self:ClearFocus()
+    end)
+    layoutRefs.savedGap = DisplaySavedValue(edit)
+end
+
 local function SwitchNavigation()
     local nav, db = IL.Nav, IL.DB
     if nav.IsAutoRunning() or db.navFollow or nav.GetGuidance() then
@@ -2293,13 +2361,17 @@ local function UpdateNavigation(seg)
         local map = IL.ZoneData.GetName(point.mapID) or point.mapName or (seg and seg.map) or "地图"
         destination = string.format("%s   %.1f, %.1f    ·    %s", map, point.x, point.y, point.name or "刷怪点")
     elseif IL.Core.IsHardcore(db) then
-        destination = IL.PlayerLevel() < 6 and "一命模式从 6 级开始推荐怪点" or "当前没有符合一命等级要求的怪点"
+        destination = IL.PlayerLevel() < 6 and "一命安全线从 6 级开始推荐怪点" or "当前没有符合一命等级要求的怪点"
+    elseif seg and IL.Core.RequiredLevelGap(db) > 0 then
+        destination = "当前路段没有符合等级差的导航目标，请调整等级差或切换路段。"
     end
     IL.Truncate(fs.navTarget, destination, CONTENT_W - 32)
     IL.Truncate(fs.overviewTarget, destination, CONTENT_W - 32)
     IL.Truncate(fs.routeGoal, destination, CONTENT_W - 54)
     IL.Truncate(fs.routeStep, travel and ("下一步  ·  " .. travel) or waiting
-        or IL.Core.IsHardcore(db) and "只推荐至少比你低 4 级的怪物。"
+        or IL.Core.IsHardcore(db) and string.format("一命安全线只推荐至少比你低 %d 级的怪物。", IL.Core.RequiredLevelGap(db))
+        or (not located and seg and IL.Core.RequiredLevelGap(db) > 0) and "已保留当前线路。降低等级差或关闭限制后恢复推荐。"
+        or seg and seg.mining and seg.note
         or RouteMode(db) == "map" and "已固定地图。更换路段可选其他地图，切换模式可恢复自动换段。"
         or db.routeKey and "已固定路段。选择「按等级自动换段」恢复推荐。"
         or not seg and "从「模式」或「线路」选择其他路线。"
@@ -2533,7 +2605,7 @@ local function BuildFrame()
     ------------------------------------------------------------
     local p2 = contents[2]
 
-    local cRoute = Card(p2, 0, 0, CONTENT_W, 236, SEC.route, "升级路线")
+    local cRoute = Card(p2, 0, 0, CONTENT_W, 270, SEC.route, "升级路线")
     layoutRefs.routeCard = cRoute
     layoutRefs.modeSelect = RouteSelect(p2, "IL_ModeSelect", "模式", 12, -30, 184, SelectMode)
     layoutRefs.lineSelect = RouteSelect(p2, "IL_LineSelect", "线路", 204, -30, 246, SelectLine)
@@ -2543,11 +2615,12 @@ local function BuildFrame()
     library:SetSelected(true)
     layoutRefs.segmentSelect = RouteSelect(p2, "IL_SegmentSelect", "路段", 12, -72, 292, SelectSegment)
     layoutRefs.styleSelect = RouteSelect(p2, "IL_StyleSelect", "刷怪偏好", 312, -72, 262, SelectStyle)
-    CreateText(p2, "routeSummary", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 16, -207)
+    BuildRouteOptions(p2)
+    CreateText(p2, "routeSummary", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 16, -241)
     fs.routeSummary:SetWidth(302)
     fs.routeSummary:SetWordWrap(false)
     local detail = CreateFrame("Frame", nil, p2)
-    detail:SetPoint("TOPLEFT", 12, -116)
+    detail:SetPoint("TOPLEFT", 12, -150)
     detail:SetSize(CONTENT_W - 24, 70)
     local well = detail:CreateTexture(nil, "BACKGROUND")
     well:SetAllPoints()
@@ -2561,7 +2634,7 @@ local function BuildFrame()
         IL.Efficiency.Refresh(IL.PlayerLevel(), "style")
         RefreshRouteViews()
     end)
-    clear:SetPoint("TOPRIGHT", -150, -202)
+    clear:SetPoint("TOPRIGHT", -150, -236)
     layoutRefs.restore = clear
 
     -- 卡 2:本段可打怪
@@ -2585,7 +2658,7 @@ local function BuildFrame()
     resume:SetPoint("TOPLEFT", 16, -92)
     layoutRefs.resume = resume
     UI.BuildCampGuide(p2,mobPanel)
-    local c2 = Card(mobPanel, 0, -246, CONTENT_W, 300, SEC.exp, "本段可打怪(全部怪种,优先可剥皮)")
+    local c2 = Card(mobPanel, 0, -280, CONTENT_W, 300, SEC.exp, "本段可打怪")
     layoutRefs.routeCard2 = c2
     local c2y = c2.y
     local wheelArea = CreateFrame("Frame", nil, mobPanel)
@@ -2820,27 +2893,7 @@ local function BuildFrame()
         local seconds = tonumber(v)
         if seconds and IL.KillAlert then IL.KillAlert.SetDisplaySecs(seconds) end
     end)
-    local secondsBox = inputs.killSecs
-    local savedSeconds = IL.Text(secondsBox, 12)
-    savedSeconds:SetPoint("CENTER")
-    local function paintSavedSeconds()
-        local p = IL.Palette()
-        savedSeconds:SetTextColor(unpack(p.ink))
-        if not secondsBox:HasFocus() then secondsBox:SetTextColor(0,0,0,0) end
-    end
-    IL.OnPalette(savedSeconds, paintSavedSeconds)
-    secondsBox:HookScript("OnEnter", paintSavedSeconds)
-    secondsBox:HookScript("OnLeave", paintSavedSeconds)
-    secondsBox:HookScript("OnEditFocusGained", function(self)
-        savedSeconds:Hide()
-        self:SetTextColor(unpack(IL.Palette().ink))
-        self:HighlightText()
-    end)
-    secondsBox:HookScript("OnEditFocusLost", function(self)
-        self:SetTextColor(0,0,0,0)
-        savedSeconds:Show()
-    end)
-    layoutRefs.savedSeconds = savedSeconds
+    layoutRefs.savedSeconds = DisplaySavedValue(inputs.killSecs)
     CreateText(p5, "killSecUnit", 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 154, -90)
         :SetText("秒  ·  输入 1–30，回车保存，Esc 取消")
 
@@ -3347,7 +3400,7 @@ function UI.NoRoute()
     local message = "当前路线不可用"
     if IL.Core.IsHardcore() then
         local level = IL.PlayerLevel and IL.PlayerLevel()
-        message = level and level < 6 and "一命模式从 6 级开始提供安全怪点" or "一命模式暂无安全怪点"
+        message = level and level < 6 and "一命安全线从 6 级开始提供安全怪点" or "一命安全线暂无安全怪点"
     end
     print("[纯打怪升级] " .. message)
 end
@@ -3513,7 +3566,7 @@ function UI.RefreshMobPick()
     local scope = IL.Core.GetMobScope and IL.Core.GetMobScope() or "map"
     if mobPageLabel then
         if total == 0 then
-            mobPageLabel:SetText("暂无匹配怪物，试试其他路段")
+            mobPageLabel:SetText(IL.Core.RequiredLevelGap() > 0 and "没有符合等级差的怪物" or "暂无匹配怪物，试试其他路段")
         else
             mobPageLabel:SetText(string.format("%s · 第 %d/%d 页 · 共 %d 种",
                 (scope == "map") and "整图" or "本段", mobPage, pages, total))
@@ -3745,7 +3798,7 @@ function UI.RefreshRoutePicker()
         IL.Truncate(routePicker.activeLabel, "当前生效 · " .. activeMode .. " · " .. (active.map or "未知地图"), 462)
     end
     routePicker.levelLabel:SetText(string.format("%d 级", level))
-    local standard = automatic and not IL.Core.IsHardcore(db) and db.startLine ~= "GoldHumanoid"
+    local standard = automatic and not IL.Core.IsHardcore(db) and not IL.Core.IsSpecialLine(db.startLine)
     routePicker.autoBtn:SetEnabled(not standard)
     routePicker.autoBtn:SetAlpha(standard and 0.55 or 1)
 
@@ -3759,17 +3812,18 @@ function UI.RefreshRoutePicker()
     routePicker.lineSelect:SetValue(def and def.name or "暂无线可选", not def)
     routePicker.nearBtn:SetSelected(filterNear)
     routePicker.allBtn:SetSelected(not filterNear)
-    local lineApplied = automatic and def and ((def.gold and db.startLine == def.key and not db.hardcore)
-        or (def.hardcore and IL.Core.IsHardcore(db))
-        or (not def.gold and not def.hardcore and not db.hardcore and db.startLine == def.key))
-    local applyText = def and (def.hardcore and "启用一命模式" or def.gold and "启用打钱路线"
+    local lineApplied = automatic and def and ((def.hardcore and IL.Core.IsHardcore(db))
+        or (not def.hardcore and not db.hardcore and db.startLine == def.key))
+    local applyText = def and (def.hardcore and "启用一命安全线" or def.gold and "启用打钱路线"
+        or def.mining and "启用采矿打怪线"
         or def.key == "Shared" and "启用通用主线" or "设为自动起手线") or "无线可用"
     routePicker.setLineBtn:SetText(lineApplied and "此线路已启用" or applyText)
     routePicker.setLineBtn:SetEnabled(not not (def and not lineApplied))
     routePicker.setLineBtn:SetSelected(not not (def and not lineApplied))
     routePicker.setLineBtn:SetAlpha(lineApplied and 0.76 or 1)
     routePicker.printBtn:SetEnabled(def ~= nil)
-    routePicker.hint:SetText(def and def.hardcore and "一命模式按等级自动选段，无法手动固定。"
+    routePicker.hint:SetText(def and def.hardcore and "一命安全线从 6 级开始，等级差至少为 4 级，无法手动固定。"
+        or def and def.mining and "5 级起途经联盟矿区。点击路段可固定，路标指向矿区，矿脉需沿途寻找。"
         or "点击路段立即固定。启用整条路线后，将随等级自动换段。")
 
     local used = 0
@@ -3790,10 +3844,11 @@ function UI.RefreshRoutePicker()
             else status = "点击固定" end
             b.level:SetText(RouteBand(seg))
             IL.Truncate(b.map, seg.map or "未知地图", 102)
-            IL.Truncate(b.target, seg.mob or "未知目标", 248)
+            local target = seg.mining and (seg.spots .. " · " .. seg.mob) or seg.mob
+            IL.Truncate(b.target, target or "未知目标", 248)
             b.status:SetText(status)
             b.tip = string.format("%s  ·  %s级\n%s\n%s", seg.map or "未知地图", RouteBand(seg), seg.mob or "未知目标",
-                hardcore and "按角色等级和已知怪物等级自动安排" or "点击固定此路段")
+                hardcore and "按角色等级和已知怪物等级自动安排" or seg.mining and seg.note or "点击固定此路段")
             b:SetSelected(current)
             b:PaintLabels(IL.Palette())
             local key = IL.Core.GetSegKey(seg)
@@ -3866,6 +3921,8 @@ function UI.SetSpecialRoute(mode)
         ok = IL.Core.SetHardcore(true)
     elseif mode == "gold" then
         ok = IL.Core.SetGoldLine()
+    elseif mode == "mining" then
+        ok = IL.Core.SetSpecialLine("Mining")
     end
     if not ok then UI.NoRoute(); return false end
     local seg = UI.ApplyCurrentRoute(true)
@@ -3879,14 +3936,14 @@ function UI.SetRouteKey(key)
     local line = IL.Core.GetLineDef(key:match("^([^:]+):"))
     if line and line.hardcore then
         if IL.DB.faction ~= line.faction then
-            print("[纯打怪升级] 一命模式只使用本阵营路线")
+            print("[纯打怪升级] 一命安全线只使用本阵营路线")
             return false
         end
         return UI.SetSpecialRoute("hardcore")
     end
-    if line and line.gold then
-        if not IL.Core.SetGoldLine() then return false end
-    elseif IL.Core.IsHardcore() or IL.DB.startLine == "GoldHumanoid" then
+    if line and IL.Core.IsSpecialLine(line.key) then
+        if not IL.Core.SetSpecialLine(line.key) then return false end
+    elseif IL.Core.IsHardcore() or IL.Core.IsSpecialLine(IL.DB.startLine) then
         IL.Core.UseOptimalRoute()
     end
     IL.DB.routeMode = "manual"; IL.DB.routeKey = key; IL.DB.forceMap = nil
@@ -3949,6 +4006,10 @@ function UI.Refresh()
     end
     local seconds = IL.KillAlert and IL.KillAlert.GetDisplaySecs() or (db.killAlertSecs or 2)
     initText(inputs.killSecs, seconds)
+    initText(inputs.levelGap, IL.Core.LevelGapSetting(db))
+    layoutRefs.savedGap:SetText(tostring(IL.Core.LevelGapSetting(db)))
+    inputs.useLevelGap:SetChecked(db.useLevelGap == true)
+    inputs.preferHumanoid:SetChecked(db.preferHumanoid == true)
     layoutRefs.savedSeconds:SetText(tostring(seconds))
     initText(inputs.manual, db.manualXP)
     initText(inputs.mobLevel, db.mobLevel or (state and state.level))
@@ -4036,21 +4097,27 @@ function UI.Refresh()
     local mapName = seg and (IL.ZoneData.GetName(segMap) or seg.map)
     local segment = mapName and string.format("%s   %d–%d 级", mapName, seg.minL, seg.maxL) or "暂无合适路段"
     layoutRefs.segmentSelect:SetValue(segment, hardcore)
-    local canRecommend = not hardcore and db.routeMode == "optimal" and seg and IL.Efficiency and IL.Strategy
+    local mining = seg and seg.mining
+    local canRecommend = not mining and not hardcore and db.routeMode == "optimal" and seg and IL.Efficiency and IL.Strategy
     local style = "智能"
     if IL.Strategy then
         for _, spec in ipairs(IL.Strategy.modes) do
             if spec[1] == db.grindStyle then style = spec[2]; break end
         end
     end
-    if not canRecommend then style = hardcore and "只选安全目标" or "线路默认"
+    if mining then style = segMap == 2482 and "任务区采矿" or "沿矿区路线"
+    elseif not canRecommend then style = hardcore and "只选安全目标" or "线路默认"
     elseif db.dynamicMobs == false then style = "动态推荐已关闭" end
     layoutRefs.styleSelect:SetValue(style, not canRecommend)
     layoutRefs.restore:SetShown(not not (canRecommend and db.dynamicMobs ~= false and IL.Strategy.HasSkip(segMap)))
     local risk = segRisk == "enemy" and "  ·  敌对领地" or segRisk == "contested" and "  ·  争夺区" or ""
     local status = isMapMode and "已固定地图" or db.routeKey and "已固定路段" or hardcore and "按安全等级自动换段" or "按等级自动换段"
+    local gap = IL.Core.RequiredLevelGap(db)
+    if gap > 0 and seg and segMap ~= 2482 then
+        status = status .. "  ·  " .. (state.level > gap and ("最高 " .. (state.level - gap) .. " 级") or "暂无符合等级的怪物")
+    end
     fs.routeSummary:SetText(seg and status .. risk or "等待可用路段")
-    fs.emptyHint:SetText(hardcore and "满足条件后自动更新。切换到普通路线将退出一命模式。"
+    fs.emptyHint:SetText(hardcore and "满足条件后自动更新。切换到普通路线将退出一命安全线。"
         or "选择自选地图查看其他区域，或打开路线库浏览可用路段。")
     layoutRefs.resume:SetShown(not not (hardcore or db.forceMap or db.routeKey))
 
@@ -4071,12 +4138,14 @@ function UI.Refresh()
             local target = IL.Efficiency and IL.Efficiency.Get(seg)
             local key = IL.Core.GetSegKey(seg)
             if hardcore then
-                titleTxt = string.format("一命可选目标  ·  怪物最高 %d 级", state.level - 4)
+                titleTxt = string.format("一命可选目标  ·  怪物最高 %d 级", state.level - IL.Core.RequiredLevelGap(db))
             end
             if db.mobPick and db.mobPick[key] then
                 titleTxt = "可打怪物 · 已锁定，再点解锁"
             elseif IL.Efficiency and IL.Efficiency.Locked(seg) then
                 titleTxt = "可打怪物 · 自定义坐标"
+            elseif mining then
+                titleTxt = "采矿打怪 · " .. seg.spots .. " · 路标为区域参考点"
             elseif not hardcore and IL.Efficiency and IL.Efficiency.Pending() and db.dynamicMobs ~= false and db.routeMode == "optimal" then
                 titleTxt = "可打怪物 · 脱战后更新"
             elseif target then
@@ -4094,7 +4163,7 @@ function UI.Refresh()
         if card and card.title then
             local message = "暂无推荐路线，请选择地图"
             if hardcore then
-                message = state.level < 6 and "一命模式从 6 级开始提供安全怪点" or "一命模式暂无安全怪点"
+                message = state.level < 6 and "一命安全线从 6 级开始提供安全怪点" or "一命安全线暂无安全怪点"
             end
             card.title:SetText(state.isMax and "已满级" or message)
         end
