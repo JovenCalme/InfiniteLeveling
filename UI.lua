@@ -771,7 +771,7 @@ function UI.BuildCampGuide(parent,mobPanel)
     if not intel or not intel.zones or #intel.zones==0 then return end
     local guide=CreateFrame("Frame",nil,parent)
     guide:SetSize(CONTENT_W,300)
-    guide:SetPoint("TOPLEFT",0,-246)
+    guide:SetPoint("TOPLEFT", layoutRefs.routeCard.bg, "BOTTOMLEFT", -CARD_INSET, -10)
     guide:Hide()
     local card=Card(guide,0,0,CONTENT_W,300,SEC.route,"营地指南")
     local page,zone,home=1,nil,nil
@@ -825,7 +825,7 @@ function UI.BuildCampGuide(parent,mobPanel)
         mobPanel:SetShown(not open)
         UI.UpdateCampGuide()
     end)
-    toggle:SetPoint("TOPRIGHT",-12,-202)
+    toggle:SetPoint("BOTTOMRIGHT",layoutRefs.routeCard.bg,"BOTTOMRIGHT",-7,10)
     function UI.UpdateCampGuide(delta)
         local seg=UI.CurrentSeg()
         local map=seg and (seg.mapID or seg.steps and seg.steps[1] and seg.steps[1].mapID)
@@ -1871,32 +1871,54 @@ end
 -- 面板构建错误(空表 = 正常)
 function UI.BuildErrors() return uiBuildErrs end
 
-function UI.ToggleSwitch(parent, text, width, onChange, height)
+local function AnimatePosition(widget, from, target, seconds, place)
+    widget:SetScript("OnUpdate", nil)
+    if not seconds or not from or from == target then place(target); return end
+    local elapsed = 0
+    widget:SetScript("OnUpdate", function(self, dt)
+        elapsed = elapsed + dt
+        local t = math.min(1, elapsed / seconds)
+        place(target + (from - target) * (1 - t)^3)
+        if t == 1 then self:SetScript("OnUpdate", nil) end
+    end)
+end
+
+local function ToggleSwitch(parent, text, width, onChange)
     local button = CreateFrame("Button", nil, parent)
-    button:SetSize(width, height or 24)
+    button:SetSize(width, 24)
     local bg = button:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     local pill = button:CreateTexture(nil, "ARTWORK")
-    pill:SetSize(46, 18)
-    pill:SetPoint("RIGHT", -4, 0)
+    pill:SetSize(32, 16)
+    pill:SetPoint("RIGHT", -5, 0)
+    local thumb = button:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(12, 12)
+    local position
+    local function place(x)
+        position = x
+        thumb:ClearAllPoints()
+        thumb:SetPoint("LEFT", pill, "LEFT", x, 0)
+    end
+    place(2)
 
     local label = IL.Text(button, 12)
     label:SetPoint("LEFT", 8, 0)
-    label:SetPoint("RIGHT", pill, "LEFT", -8, 0)
+    label:SetPoint("RIGHT", pill, "LEFT", -46, 0)
     label:SetJustifyH("LEFT")
     label:SetWordWrap(false)
     label:SetText(text)
     IL.ThemeText(label)
 
     local state = IL.Text(button, 11)
-    state:SetPoint("CENTER", pill, "CENTER", 0, 0)
+    state:SetPoint("RIGHT", pill, "LEFT", -9, 0)
     local checked, hovering, pressed = false, false, false
     local function paint(p)
         local row = pressed and p.tint or hovering and p.control or p.header
-        local fill = checked and p.progress or p.control
+        local fill = checked and p.progress or p.tint
         bg:SetColorTexture(unpack(row))
         pill:SetColorTexture(unpack(fill))
-        state:SetTextColor(unpack(checked and p.on or p.ink))
+        thumb:SetColorTexture(unpack(checked and p.on or p.ink))
+        state:SetTextColor(unpack(checked and p.ink or p.muted))
         state:SetText(checked and "开启" or "关闭")
     end
     local function redraw()
@@ -1905,19 +1927,25 @@ function UI.ToggleSwitch(parent, text, width, onChange, height)
     function button:GetChecked()
         return checked
     end
-    function button:SetChecked(value)
+    function button:SetChecked(value, animate)
         value = not not value
         if value == checked then return end
         checked = value
+        AnimatePosition(button, position, checked and 18 or 2, animate and 0.12, place)
         redraw()
     end
     button:SetScript("OnEnter", function() hovering = true; redraw() end)
     button:SetScript("OnLeave", function() hovering, pressed = false, false; redraw() end)
     button:SetScript("OnMouseDown", function() pressed = true; redraw() end)
     button:SetScript("OnMouseUp", function() pressed = false; redraw() end)
-    button:SetScript("OnHide", function() hovering, pressed = false, false; redraw() end)
+    button:SetScript("OnHide", function()
+        hovering, pressed = false, false
+        button:SetScript("OnUpdate", nil)
+        place(checked and 18 or 2)
+        redraw()
+    end)
     button:SetScript("OnClick", function()
-        button:SetChecked(not checked)
+        button:SetChecked(not checked, true)
         if onChange then onChange(checked) end
         IL.FadeIn(state)
     end)
@@ -2048,15 +2076,7 @@ local function BuildTabs()
     end
     layoutRefs.alignTab = function(index, animate)
         local target = (index - 1) * (TAB_WIDTH + TAB_GAP)
-        local from, elapsed = indicator.x, 0
-        indicator:SetScript("OnUpdate", nil)
-        if not animate or not from or from == target then place(target); return end
-        indicator:SetScript("OnUpdate", function(self, dt)
-            elapsed = elapsed + dt
-            local t = math.min(1, elapsed / 0.15)
-            place(target + (from - target) * (1 - t)^3)
-            if t == 1 then self:SetScript("OnUpdate", nil) end
-        end)
+        AnimatePosition(indicator, indicator.x, target, animate and 0.15, place)
     end
 end
 
@@ -2232,6 +2252,7 @@ local function BuildFrame()
     local p2 = contents[2]
 
     local cRoute = Card(p2, 0, 0, CONTENT_W, 236, SEC.route, "升级路线")
+    layoutRefs.routeCard = cRoute
     local function routeButton(label, x, width, action)
         local button = CreateButton(p2, label, width, function(self)
             if self.ilSelected and self ~= layoutRefs.pickBtn then
@@ -2345,18 +2366,18 @@ local function BuildFrame()
         mapButtons[i] = { btn = b, mapID = nil }
     end
 
-    local mapPrev = CreateButton(p2, "<", 40, function()
+    local mapPrev = CreateButton(p2, "上页", 62, function()
         if mapPage > 1 then mapPage = mapPage - 1 end
         UI.Refresh()
     end)
     mapPrev:SetPoint("TOPLEFT", 12, cRoute.y - 202)
-    local mapNext = CreateButton(p2, ">", 40, function()
+    local mapNext = CreateButton(p2, "下页", 62, function()
         mapPage = mapPage + 1
         UI.Refresh()
     end)
-    mapNext:SetPoint("TOPLEFT", 58, cRoute.y - 202)
+    mapNext:SetPoint("TOPLEFT", 80, cRoute.y - 202)
     CreateText(p2, "mapPageLbl", 10, C.dim[1], C.dim[2], C.dim[3],
-        "TOPLEFT", 106, cRoute.y - 206)
+        "TOPLEFT", 150, cRoute.y - 206):SetWidth(175)
     layoutRefs.mapPrev = mapPrev
     layoutRefs.mapNext = mapNext
 
@@ -2373,7 +2394,7 @@ local function BuildFrame()
     local mobPanel=CreateFrame("Frame",nil,p2)
     mobPanel:SetAllPoints(p2)
     local empty = CreateFrame("Frame", nil, p2)
-    empty:SetPoint("TOPLEFT", 0, -246)
+    empty:SetPoint("TOPLEFT", cRoute.bg, "BOTTOMLEFT", -CARD_INSET, -10)
     empty:SetSize(CONTENT_W, 138)
     empty:Hide()
     layoutRefs.emptyRoute = empty
@@ -2503,7 +2524,7 @@ local function BuildFrame()
     CreateButton(p3, "切换路线", 116, function() UI.SelectTab(2) end):SetPoint("TOPLEFT", 158, -96)
     Card(p3, 0, -150, CONTENT_W, 252, SEC.exp, "自动标记优先目标")
     local function SkullChk(key, label, y, onClick)
-        local c = UI.ToggleSwitch(p3, label, CONTENT_W - 24, function(on)
+        local c = ToggleSwitch(p3, label, CONTENT_W - 24, function(on)
             onClick(on)
             UI.Refresh()
         end)
@@ -2583,9 +2604,17 @@ local function BuildFrame()
     end
 
     Card(p5, 0, 0, CONTENT_W, 168, SEC.state, "窗口与地图")
+    local function jumpSettings(toEnd)
+        local scroll = pages[9].sf
+        scroll:SetVerticalScroll(toEnd and scroll:GetVerticalScrollRange() or 0)
+        IL.FadeIn(p5)
+    end
+    local jump = CreateButton(p5, "缩放与字号", 100, function() jumpSettings(true) end)
+    jump:SetPoint("TOPRIGHT", -12, -3)
+    jump:SetHeight(21)
 
     local function Switch(key, text, y, onChange)
-        local toggle = UI.ToggleSwitch(p5, text, CONTENT_W - 24, onChange)
+        local toggle = ToggleSwitch(p5, text, CONTENT_W - 24, onChange)
         toggle:SetPoint("TOPLEFT", 12, y)
         inputs[key] = toggle
         return toggle
@@ -2597,7 +2626,7 @@ local function BuildFrame()
     local killPosBtn = CreateButton(p5, "复位击杀提示", 100, function()
         if IL.KillAlert then IL.KillAlert.ResetPos() end
     end)
-    killPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -72, -56)
+    killPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -96, -56)
     killPosBtn:SetFrameLevel(p5:GetFrameLevel() + 3)
     Switch("killAlert", "追踪框隐藏时显示击杀提示", -56, function(on)
         if IL.KillAlert then
@@ -2643,7 +2672,7 @@ local function BuildFrame()
     local tgtPosBtn = CreateButton(p5, "复位目标窗", 100, function()
         if IL.TargetFrame then IL.TargetFrame.ResetPos() end
     end)
-    tgtPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -72, -112)
+    tgtPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -96, -112)
     tgtPosBtn:SetFrameLevel(p5:GetFrameLevel() + 3)
 
     Switch("mapFocus", "打开地图时定位刷怪点（主城和副本除外）", -140, function(on)
@@ -2776,6 +2805,7 @@ local function BuildFrame()
         UI.Refresh()
     end)
     resetFont:SetPoint("TOPLEFT", 12, fy - 152)
+    CreateButton(p5, "返回顶部", 100, function() jumpSettings(false) end):SetPoint("TOPRIGHT", -12, fy - 152)
 
     ------------------------------------------------------------
     -- 页 10:使用说明(上手步骤 / 卡片配色含义 / 效率建议 / 素材致谢)
@@ -3873,8 +3903,15 @@ function UI.Refresh()
         end
         IL.Truncate(fs.routeSummary, info, CONTENT_W - 36)
     end
+    local routeCard = layoutRefs.routeCard
+    local height = (not browseMaps and not seg) and 146 or 236
+    if routeCard.h ~= height then
+        routeCard.h = height
+        routeCard.bg:SetHeight(height)
+        routeCard.bar:SetHeight(height)
+    end
     layoutRefs.routeDetail:SetShown(not browseMaps and seg ~= nil and (hardcore or isMapMode))
-    fs.emptyHint:SetText(hardcore and "满足条件后会自动推荐。想现在就查看普通路线，可切换到自动升级。"
+    fs.emptyHint:SetText(hardcore and "达到条件后自动更新。切换到普通路线将退出一命模式。"
         or "选择「自选地图」查看其他区域，或打开路线库浏览可用路段。")
     layoutRefs.resume:SetShown(not not (hardcore or lockedRoute))
     local canRecommend = not hardcore and not browseMaps and db.routeMode == "optimal" and seg ~= nil
