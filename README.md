@@ -23,7 +23,11 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 「5天满级」是路线名称，实际用时取决于装备和刷怪节奏。
 
-v4.52.15 新增人形怪打钱线和一命路线。一命模式从 6 级开始，只推荐已知最高等级比角色低至少 4 级的怪物。点击怪物列表中的点数可在地图上预览刷点。
+### [v4.52.16 更新说明][v416]
+
+- **采矿打怪线**　在「路线 → 线路」选择这条 1–60 级路线。13 个路段共设 14 个区域路标。先在出生地打怪，5 级起前往联盟矿区，56 级转到海加尔山做任务。路标用于找矿区和任务区，矿脉位置与刷新时间以游戏内为准。
+- **路线设置**　用下拉菜单选择模式、线路和路段。「路线优化」中的「人形优先」和「怪物至少比我低」可分别开启，也可同时使用。更改偏好会保留当前线路，已停止的导航不会自行启动。
+- **等级差与导航**　勾选后可填 1–59 级。角色 18 级时填 2，推荐的怪物最高为 16 级。一命安全线仍要求至少低 4 级。没有符合条件的目标时，自动导航会等待。关闭刷点地图可返回原来的插件页面。
 
 ### 安装与更新
 
@@ -44,7 +48,11 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 
 “5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies with gear and pace.
 
-Version 4.52.15 adds humanoid gold farming and Hardcore routes. Starting at level 6, Hardcore mode recommends mobs whose known maximum level is at least four levels below yours. Click the spawn count in the mob list to preview locations on the map.
+### [What's new in v4.52.16][v416]
+
+- **Mining and Grinding** — Select **采矿打怪线** under **路线 → 线路**. This level 1–60 route has 13 stages and 14 area waypoints. Start in your racial starting zone, visit Alliance mines from level 5, then quest in Mount Hyjal from level 56. The waypoints guide you to the area. Ore locations and respawn times vary.
+- **Route settings** — Use the dropdowns to choose your mode, route and stage. Under **路线优化**, enable **人形优先** (prefer humanoids), **怪物至少比我低** (minimum level gap), or both. Your route stays selected, and changing a preference leaves stopped navigation off.
+- **Level gap and navigation** — Choose a gap of 1–59 levels. At level 18, a gap of 2 limits recommendations to mobs whose known maximum level is 16 or lower. Hardcore routes keep a minimum gap of four. Auto-navigation waits when no target qualifies. Close the spawn map to return to the previous addon tab.
 
 ### Install or update
 
@@ -75,7 +83,7 @@ Captured in the Forever client. Select an image to view it at full size.
 | --- | --- | --- |
 | `/il` | 打开或关闭主面板 | Toggle the main panel |
 | `/il hud` | 显示或隐藏升级追踪 | Toggle the leveling HUD |
-| `/il routes` | 选择普通、打钱或一命路线 | Choose a standard, gold farming or Hardcore route |
+| `/il routes` | 选择普通、采矿打怪、打钱或一命路线 | Choose a standard, mining, gold farming or Hardcore route |
 | `/il optimal` | 恢复推荐路线 | Return to the recommended route |
 | `/il run` · `/il stop` | 开始或停止导航 | Start or stop navigation |
 | `/il learn` | 自动学习每只怪的经验 | Learn XP from recent kills |
@@ -108,3 +116,4 @@ Release-EN: The XP bar now shows how much XP remains until the next level.
 
 [package]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest/download/InfiniteLeveling.zip
 [latest]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest
+[v416]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.16
