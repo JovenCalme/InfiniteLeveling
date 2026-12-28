@@ -1,6 +1,6 @@
 -- InfiniteLeveling / UI.lua
 -- 原生 WoW UI,无第三方库依赖.
--- 主面板采用顶部 TAB 分页:计算 / 路线 / 导航 / 记录 / 设置...;
+-- 主面板采用顶部 TAB 分页:概览 / 路线 / 导航 / 记录 / 设置...;
 -- v4.40 起后台端与屏幕端共用 Util.lua 的 IL.Theme 暗黑主题:卡片统一石板暗色,
 -- 标题统一冷银白,只有语义色(正常/提醒/警告)保留对比;字体统一走 IL.SetFont.
 
@@ -43,11 +43,15 @@ local function FontScale()
 end
 
 local function FinalScale(base)
-    local s = (tonumber(base) or 1) * FontScale()
+    base = tonumber(base) or 1
     local uh = (UIParent and UIParent.GetHeight and UIParent:GetHeight()) or 900
     local uw = (UIParent and UIParent.GetWidth and UIParent:GetWidth()) or 1440
     if not uh or uh <= 0 then uh = 900 end
     if not uw or uw <= 0 then uw = 1440 end
+    if IL.DB and IL.DB.uiScaleAuto ~= false then
+        base = math.max(base, math.min(1.08, uh * 0.90 / PANEL_H, uw * 0.90 / PANEL_W))
+    end
+    local s = base * FontScale()
     local maxS = math.min(uh * 0.95 / PANEL_H, uw * 0.95 / PANEL_W)
     if maxS > 0 and s > maxS then s = maxS end
     return s
@@ -92,7 +96,7 @@ local function Card(p, x, y, w, h, color, title)
     bar:SetPoint("TOPLEFT", x, y)
     bar:SetSize(3, h)
     local t = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    IL.SetFont(t, 11)
+    IL.SetFont(t, 13)
     -- 标题与正文同一左边界(正文 x=TEXT_LEFT),视觉上对齐
     t:SetPoint("TOPLEFT", x + TEXT_LEFT - CARD_INSET, y - 6)
     t:SetJustifyH("LEFT")
@@ -108,8 +112,8 @@ local function Card(p, x, y, w, h, color, title)
         bg:SetColorTexture(unpack(palette.header))
         t:SetTextColor(unpack(palette.ink))
         t:SetShadowOffset(0, 0)
-        bar:SetColorTexture(c[1], c[2], c[3], 0.85)
-        edge:SetColorTexture(c[1], c[2], c[3], 0.24)
+        bar:SetColorTexture(c[1], c[2], c[3], 0.40)
+        edge:SetColorTexture(c[1], c[2], c[3], 0.12)
     end)
     local card = { bg = bg, edge = edge, bar = bar, title = t, x = x, y = y, w = w, h = h,
                    color = color, parent = p }
@@ -118,14 +122,14 @@ local function Card(p, x, y, w, h, color, title)
 end
 
 
-local TAB_LABELS = { "计算", "路线", "导航", "记录", "统计", "剥皮", "销毁", "寻怪", "设置", "说明" }
+local TAB_LABELS = { "概览", "路线", "导航", "记录", "统计", "剥皮", "销毁", "寻怪", "设置", "说明" }
 local NTABS = #TAB_LABELS
 pages = {}
 contents = {}
 local tabBtns = {}
 local currentTab = 1
 -- 每页内容高度(记录页会按实际记录条数动态改)
-local PAGE_H = { 374, 556, 370, 520, 500, 660, 730, 1070, 873, 720 }
+local PAGE_H = { 498, 556, 430, 520, 500, 660, 730, 1070, 890, 720 }
 
 local function CreateText(parent, key, size, r, g, b, anchor, x, y, font)
     -- 统一字体(内置黑体),并默认占满内容宽度 -> 文字自动换行
@@ -675,7 +679,6 @@ function UI.RowMark(parent, name, y, height, selectable, layout)
 end
 
 local mobPickRows = {}     -- 路线页"本段可打怪"每行的按钮/文字
-local MOB_NAME_W = 144     -- 行内名字最大宽度(超出截断,绝不压到右侧标签)
 local MOB_KIND_W = 54      -- 行内类型标签区宽度(野兽/龙类/人型/亡灵/恶魔/元素/机械)
 local MOB_TAG_W = 40       -- 行内"是否可剥皮"区宽度(可剥/不可剥)
 local MOB_ID_W  = 50       -- NPC ID 区(数据库没有就显示 -)
@@ -691,6 +694,7 @@ local MOB_R_TAG = MOB_R_ID + MOB_ID_W + 4
 local MOB_R_KIND = MOB_R_TAG + MOB_TAG_W + 4
 local MOB_LV_W = 48
 local MOB_R_LV = MOB_R_KIND + MOB_KIND_W + 4
+local MOB_NAME_W = CONTENT_W - MOB_R_LV - MOB_LV_W - 20 - 6
 -- 表头和数据共用列宽与锚点。
 local MOB_COLUMNS = {
     {"怪物", "Nm", MOB_NAME_W},
@@ -827,6 +831,8 @@ function UI.BuildCampGuide(parent,mobPanel)
         local map=seg and (seg.mapID or seg.steps and seg.steps[1] and seg.steps[1].mapID)
         if home~=map then zone,home,page=map,map,1 end
         local opened=guide:IsShown()
+        if not opened then mobPanel:SetShown(seg ~= nil) end
+        if layoutRefs.emptyRoute then layoutRefs.emptyRoute:SetShown(not opened and not seg) end
         toggle:SetSelected(opened)
         toggle:SetText(opened and "返回怪物" or "营地指南")
         if not opened then return end
@@ -1797,11 +1803,11 @@ local function BuildHelpPage(p)
     CreateText(p, "helpStep1", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -28):SetText(
         "1. 输入 /il 打开面板，点追踪框右侧的 + 展开明细。")
     CreateText(p, "helpStep2", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -50):SetText(
-        "2. 点「5天满级」匹配本阵营路线。跟随箭头，到达后自动切换怪点。")
+        "2. 在「路线」选择自动升级、打钱或一命。打开路线库可预览和固定路段。")
     CreateText(p, "helpStep3", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -72):SetText(
         "3. 在「记录」页点击已完成的等级，回顾战斗用时与击杀数。")
     CreateText(p, "helpStep4", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -94):SetText(
-        "4. 在「路线」换地图，在「设置」调配色、透明度和字号。")
+        "4. 在「路线」点自选地图，选中后生效。右上角可以开始或停止导航。")
     CreateText(p, "helpStep5", 11, C.ok[1], C.ok[2], C.ok[3], "TOPLEFT", 12, -116):SetText(
         "5. 在「导航」页开启骷髅标记，优先目标更醒目。")
     CreateText(p, "helpStep6", 11, C.ok[1], C.ok[2], C.ok[3], "TOPLEFT", 12, -138):SetText(
@@ -1919,6 +1925,141 @@ function UI.ToggleSwitch(parent, text, width, onChange, height)
 end
 
 
+local function SwitchNavigation()
+    local nav, db = IL.Nav, IL.DB
+    if nav.IsAutoRunning() or db.navFollow or nav.GetGuidance() then
+        nav.SetFollow(false)
+        nav.ClearHold()
+    else
+        if not UI.CurrentSeg() then UI.NoRoute(); return end
+        nav.SetFollow(true)
+        local seg = UI.CurrentSeg()
+        if seg then nav.StartAuto(seg, db.faction) end
+    end
+    UI.Refresh()
+    if IL.HUD then IL.HUD.Refresh() end
+end
+
+local function ShowTargetOnMap()
+    local nav = IL.Nav
+    local point = nav.GetGuidance()
+    if not point then
+        local seg = UI.CurrentSeg()
+        if not seg then UI.NoRoute(); return end
+        local step = nav.GetPoint(seg, nav.GetAutoStep(), IL.DB.faction)
+        if not (step and step.mapID and step.x and step.y) then UI.NoRoute(); return end
+        point = {mapID = step.mapID, x = step.x, y = step.y, name = step.name, seg = seg,
+            mobHi = step.lvHi, npcID = step.npcID}
+    end
+    nav.SetFocus(point.mapID, point.x, point.y, point.name, point.seg, point.mobHi, point.mobRoute, point.npcID)
+    local focus = nav.GetFocus()
+    if focus and focus.mapID == point.mapID and focus.x == point.x and focus.y == point.y and IL.WorldMap then
+        IL.WorldMap.RequestMap(focus.mapID)
+        IL.WorldMap.OpenFocus()
+    end
+end
+
+local function UpdateNavigation(seg)
+    local nav, db = IL.Nav, IL.DB
+    local active, travel, waiting = nav.GetGuidance()
+    local running = nav.IsAutoRunning()
+    local on = active or running or db.navFollow
+    local state = travel and "跨地图导航中" or active and (running and "自动导航中" or "手动导航中")
+        or (on and (seg and "等待导航" or "等待路线") or "导航已停止")
+    if fs.navState:GetText() ~= state then
+        fs.navState:SetText(state)
+        IL.FadeIn(fs.navState)
+    end
+    local p = IL.Palette()
+    layoutRefs.navLight:SetColorTexture(unpack((travel or active) and p.progress or p.muted))
+    fs.navState:SetWidth(fs.navState:GetStringWidth() + 10)
+    local toggle = layoutRefs.navToggle
+    toggle:SetText(on and "停止导航" or "开始导航")
+    toggle:SetSelected(not on and seg ~= nil)
+    toggle:SetEnabled(not not (on or seg))
+    toggle:SetAlpha((on or seg) and 1 or 0.5)
+    local point = running and seg and nav.GetPoint(seg, nav.GetAutoStep(), db.faction) or active
+    if not point and seg then point = nav.GetPoint(seg, nav.GetAutoStep(), db.faction) end
+    local located = point and point.mapID and point.x and point.y
+    local destination = "暂无目标，请先选择路线"
+    if located then
+        local map = IL.ZoneData.GetName(point.mapID) or point.mapName or (seg and seg.map) or "地图"
+        destination = string.format("%s   %.1f, %.1f    ·    %s", map, point.x, point.y, point.name or "刷怪点")
+    elseif IL.Core.IsHardcore(db) then
+        destination = IL.PlayerLevel() < 6 and "一命模式从 6 级开始推荐怪点" or "当前没有符合一命等级要求的怪点"
+    end
+    IL.Truncate(fs.navTarget, destination, CONTENT_W - 32)
+    IL.Truncate(fs.overviewTarget, destination, CONTENT_W - 32)
+    IL.Truncate(fs.routeGoal, destination, CONTENT_W - 54)
+    IL.Truncate(fs.routeStep, travel and ("下一步  ·  " .. travel) or waiting
+        or not seg and "可以先浏览路线库，达到等级要求后会自动推荐。"
+        or IL.Core.IsHardcore(db) and "按等级自动换段，也可以在下方选择符合条件的怪物。"
+        or "已固定地图。点「自选地图」更换，或恢复自动升级。", CONTENT_W - 54)
+    fs.navHint:SetText(travel and ("下一步  ·  " .. travel) or waiting or active and (running and "跟随箭头前往目标，升级换段后自动更新。" or "正在前往手选目标。停止后重新开始，即可恢复自动跟随。")
+        or not seg and "可在路线页切换模式，或等待符合条件的路段。"
+        or on and "跟随已开启，等待可用的导航目标。"
+        or "上方显示推荐位置。点击右上角「开始导航」跟随路线。")
+    layoutRefs.navFind:SetEnabled(not not located)
+    layoutRefs.navFind:SetAlpha(located and 1 or 0.5)
+    layoutRefs.travel, layoutRefs.waiting = travel, waiting
+    layoutRefs.navPoint, layoutRefs.navRunning, layoutRefs.follow = active, running, db.navFollow
+end
+
+local TAB_GAP = 4
+local TAB_WIDTH = math.floor((CONTENT_W - TAB_GAP * (NTABS - 1)) / NTABS)
+local function BuildTabs()
+    for i, title in ipairs(TAB_LABELS) do
+        local b = CreateFrame("Button", nil, frame)
+        b:SetSize(TAB_WIDTH, 30)
+        b:SetPoint("TOPLEFT", PAD + (i - 1) * (TAB_WIDTH + TAB_GAP), -42)
+        local label = IL.Text(b, 13)
+        b:SetFontString(label)
+        label:SetPoint("CENTER")
+        b:SetText(title)
+        local fill = b:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        local hovered, pressed = false, false
+        local function paint()
+            local p = IL.Palette()
+            local c = b.ilSelected and p.progress or p.ink
+            fill:SetColorTexture(c[1],c[2],c[3], pressed and 0.32 or hovered and 0.20 or b.ilSelected and 0.13 or 0)
+            label:SetTextColor(unpack((b.ilSelected or hovered) and p.ink or p.muted))
+        end
+        function b:SetSelected(value) self.ilSelected = value; paint() end
+        local function reset() hovered, pressed = false, false; paint() end
+        b:SetScript("OnEnter", function() hovered = true; paint() end)
+        b:SetScript("OnMouseDown", function() pressed = true; paint() end)
+        b:SetScript("OnMouseUp", function() pressed = false; paint() end)
+        b:SetScript("OnLeave", reset)
+        b:SetScript("OnHide", reset)
+        b:SetScript("OnClick", function() UI.SelectTab(i) end)
+        IL.OnPalette(b, paint)
+        tabBtns[i] = b
+    end
+    local indicator = CreateFrame("Frame", nil, frame)
+    indicator:SetSize(TAB_WIDTH, 3)
+    local bar = indicator:CreateTexture(nil, "ARTWORK")
+    bar:SetAllPoints()
+    IL.ThemeSurface(bar, "progress")
+    local function place(x)
+        indicator.x = x
+        indicator:ClearAllPoints()
+        indicator:SetPoint("TOPLEFT", PAD + x, -70)
+    end
+    layoutRefs.alignTab = function(index, animate)
+        local target = (index - 1) * (TAB_WIDTH + TAB_GAP)
+        local from, elapsed = indicator.x, 0
+        indicator:SetScript("OnUpdate", nil)
+        if not animate or not from or from == target then place(target); return end
+        indicator:SetScript("OnUpdate", function(self, dt)
+            elapsed = elapsed + dt
+            local t = math.min(1, elapsed / 0.15)
+            place(target + (from - target) * (1 - t)^3)
+            if t == 1 then self:SetScript("OnUpdate", nil) end
+        end)
+    end
+end
+
 local function BuildFrame()
     for i = #uiBuildErrs, 1, -1 do uiBuildErrs[i] = nil end
     frame = CreateFrame("Frame", "IL_MainFrame", UIParent)
@@ -1960,28 +2101,35 @@ local function BuildFrame()
         if p and p.Hide then p:Hide() end
     end)
 
-    -- 标题
-    CreateText(frame, "title", 17, C.title[1], C.title[2], C.title[3], "TOPLEFT", PAD, -12,
-        "GameFontNormalLarge"):SetText("升级助手")
-
-    -- ===== 顶部 TAB 按钮(按内容宽度等分)=====
-    local tabGap = 4
-    local tabW = math.floor((CONTENT_W - tabGap * (NTABS - 1)) / NTABS)
-    for i = 1, NTABS do
-        local b = IL.ActionButton(frame, TAB_LABELS[i])
-        b:SetSize(tabW, 26)
-        b:SetPoint("TOPLEFT", PAD + (i - 1) * (tabW + tabGap), -40)
-        local mark = b:CreateTexture(nil, "OVERLAY")
-        IL.OnPalette(mark, function(p) mark:SetColorTexture(unpack(p.on)) end)
-        mark:SetPoint("BOTTOMLEFT", 4, 0)
-        mark:SetPoint("BOTTOMRIGHT", -4, 0)
-        mark:SetHeight(2)
-        mark:Hide()
-        b.activeMark = mark
-        local idx = i
-        b:SetScript("OnClick", function() UI.SelectTab(idx) end)
-        tabBtns[i] = b
-    end
+    CreateText(frame, "title", 18, C.title[1], C.title[2], C.title[3], "TOPLEFT", PAD + 4, -13):SetText("升级助手")
+    fs.title:SetWidth(90)
+    CreateText(frame, "identity", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 110, -17):SetWidth(242)
+    local status = CreateText(frame, "navState", 12, C.text[1], C.text[2], C.text[3], "TOPRIGHT", -162, -17)
+    status:SetWidth(120)
+    status:SetWordWrap(false)
+    status:SetJustifyH("RIGHT")
+    local toggle = IL.ActionButton(frame, "开始导航")
+    toggle:SetPoint("TOPLEFT", 491, -10)
+    toggle:SetSize(96, 26)
+    toggle:SetScript("OnClick", SwitchNavigation)
+    layoutRefs.navToggle = toggle
+    local light = frame:CreateTexture(nil, "ARTWORK")
+    light:SetSize(6, 6)
+    light:SetPoint("RIGHT", status, "LEFT", 0, 0)
+    layoutRefs.navLight = light
+    local elapsed = 0
+    frame:SetScript("OnUpdate", function(_, dt)
+        elapsed = elapsed + dt
+        if elapsed < 0.3 or IL.instancePaused or not IL.DB then return end
+        elapsed = 0
+        local point, travel, waiting = IL.Nav.GetGuidance()
+        if layoutRefs.navPoint ~= point or travel ~= layoutRefs.travel or waiting ~= layoutRefs.waiting
+            or layoutRefs.navRunning ~= IL.Nav.IsAutoRunning()
+            or layoutRefs.follow ~= IL.DB.navFollow then
+            UpdateNavigation(UI.CurrentSeg())
+        end
+    end)
+    BuildTabs()
     Line(frame, -72, CONTENT_W, PAD)
 
     -- ===== 分页:每页套一层 ScrollFrame,内容再长也能滚动,绝不跑出面板 =====
@@ -2004,10 +2152,10 @@ local function BuildFrame()
     end
 
     ------------------------------------------------------------
-    -- 页 1:计算(身份 / 升级计算 / 怪物经验来源 / 说明)
+    -- 页 1:概览(身份 / 升级计算 / 怪物经验来源 / 说明)
     ------------------------------------------------------------
     local p1 = contents[1]
-    Card(p1, 0, 0, CONTENT_W, 60, SEC.state, "角色与起始路线")
+    Card(p1, 0, 0, CONTENT_W, 60, SEC.state, "角色与当前路线")
 
     -- 阵营/种族/线路已经是全自动识别(登录时 SyncIdentity),这里不再放"重新识别"按钮
     CreateText(p1, "faction", 12, SEC.state[1], SEC.state[2], SEC.state[3], "TOPLEFT", 12, -28)
@@ -2068,6 +2216,13 @@ local function BuildFrame()
         "")
     CreateText(p1, "hint", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 12, cHelp.y - 50):SetText("")
 
+    Card(p1, 0, -374, CONTENT_W, 110, SEC.route, "下一处刷怪点")
+    CreateText(p1, "overviewTarget", 14, C.text[1], C.text[2], C.text[3], "TOPLEFT", 16, -408)
+    local change = CreateButton(p1, "切换路线", 122, function() UI.SelectTab(2) end)
+    change:SetPoint("TOPLEFT", 16, -444)
+    change:SetSelected(true)
+    CreateButton(p1, "查看导航", 116, function() UI.SelectTab(3) end):SetPoint("TOPLEFT", 148, -444)
+
     -- "刷新计算"/"清空学习样本"两个按钮删掉了:计算本来就是自动刷新,
     -- 清样本对普通玩家只会误点.需要重置用命令 /il resetsamples.
 
@@ -2078,7 +2233,14 @@ local function BuildFrame()
 
     local cRoute = Card(p2, 0, 0, CONTENT_W, 236, SEC.route, "升级路线")
     local function routeButton(label, x, width, action)
-        local button = CreateButton(p2, label, width, action)
+        local button = CreateButton(p2, label, width, function(self)
+            if self.ilSelected and self ~= layoutRefs.pickBtn then
+                browseMaps, mapListKey = false, nil
+                UI.Refresh()
+                return
+            end
+            action()
+        end)
         button:SetPoint("TOPLEFT", x, cRoute.y - 28)
         return button
     end
@@ -2104,6 +2266,16 @@ local function BuildFrame()
     fs.routeSummary:SetWordWrap(false)
     CreateText(p2, "routeHint", 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 12, cRoute.y - 88)
     fs.routeHint:SetWordWrap(false)
+    local detail = CreateFrame("Frame", nil, p2)
+    detail:SetPoint("TOPLEFT", 12, -116)
+    detail:SetSize(CONTENT_W - 24, 70)
+    local well = detail:CreateTexture(nil, "BACKGROUND")
+    well:SetAllPoints()
+    IL.ThemeSurface(well, "control")
+    layoutRefs.routeDetail = detail
+    CreateText(detail, "routeGoal", 14, C.text[1], C.text[2], C.text[3], "TOPLEFT", 12, -12)
+    CreateText(detail, "routeStep", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 12, -40)
+    detail:Hide()
     if IL.Efficiency then
         local dynamic = CreateButton(p2, "动态推荐", 123, function()
             IL.DB.dynamicMobs = IL.DB.dynamicMobs == false
@@ -2134,6 +2306,7 @@ local function BuildFrame()
         local b = CreateButton(p2, "", 136, function()
             local cell = mapButtons[i]
             if not cell or not cell.mapID then return end
+            if cell.btn.ilSelected and IL.DB.forceMap == cell.mapID and IL.DB.routeKey == cell.routeKey then return end
             if browseMaps then
                 local previous = IL.DB
                 if IL.Core.IsHardcore(previous) or previous.startLine == "GoldHumanoid" then
@@ -2189,6 +2362,14 @@ local function BuildFrame()
     --   透明按钮只负责点击,不参与文字布局.
     local mobPanel=CreateFrame("Frame",nil,p2)
     mobPanel:SetAllPoints(p2)
+    local empty = CreateFrame("Frame", nil, p2)
+    empty:SetPoint("TOPLEFT", 0, -246)
+    empty:SetSize(CONTENT_W, 138)
+    empty:Hide()
+    layoutRefs.emptyRoute = empty
+    Card(empty, 0, 0, CONTENT_W, 138, SEC.route, "暂时没有可推荐的怪物")
+    CreateText(empty, "emptyHint", 13, C.text[1], C.text[2], C.text[3], "TOPLEFT", 16, -41)
+    CreateButton(empty, "浏览路线库", 130, UI.ShowRoutePicker):SetPoint("TOPLEFT", 16, -92)
     UI.BuildCampGuide(p2,mobPanel)
     local c2 = Card(mobPanel, 0, -246, CONTENT_W, 300, SEC.exp, "本段可打怪(全部怪种,优先可剥皮)")
     layoutRefs.routeCard2 = c2
@@ -2301,80 +2482,50 @@ local function BuildFrame()
     -- 页 3:导航 / 地图标记
     ------------------------------------------------------------
     local p3 = contents[3]
-    Card(p3, 0, 0, CONTENT_W, 70, SEC.route, "导航 · 跟随屏幕箭头前往刷怪点")
-
-    local navAuto = CreateButton(p3, "自动导航", 140, function()
-        if IL.Nav.SetFollow then IL.Nav.SetFollow(true) end
-        local seg = UI.CurrentSeg()
-        if seg then IL.Nav.StartAuto(seg, IL.DB.faction) else UI.NoRoute() end
-    end)
-    navAuto:SetPoint("TOPLEFT", 12, -32)
-    local navStop = CreateButton(p3, "停止导航", 120, function()
-        if IL.Nav.SetFollow then IL.Nav.SetFollow(false) end
-        IL.Nav.StopAuto()
-        print("[纯打怪升级] 导航已停止")
-    end)
-    navStop:SetPoint("TOPLEFT", 160, -32)
-    local navFind = CreateButton(p3, "定位当前怪点", 170, function()
-        local seg = UI.CurrentSeg()
-        if seg then
-            local step = IL.Nav.GetAutoStep and IL.Nav.GetAutoStep() or 1
-            IL.Nav.SetFocusStep(seg, step, IL.DB.faction)
-            local st = seg.steps and seg.steps[step]
-            if st and IL.WorldMap and IL.WorldMap.RequestMap and st.mapID then
-                pcall(IL.WorldMap.RequestMap, st.mapID)
-            end
-        end
-        if IL.WorldMap and IL.WorldMap.OpenFocus then IL.WorldMap.OpenFocus() end
-    end)
-    navFind:SetPoint("TOPLEFT", 288, -32)
-
-    ------------------------------------------------------------
-    -- 页 3 下半:自动标记骷髅(附近怪里自动挑一只,解决"怪堆里不知道打哪只")
-    ------------------------------------------------------------
-    Card(p3, 0, -120, CONTENT_W, 212, SEC.exp, "自动标记优先目标")
-
+    Card(p3, 0, 0, CONTENT_W, 138, SEC.route, "导航目标")
+    CreateText(p3, "navTarget", 15, C.text[1], C.text[2], C.text[3], "TOPLEFT", 16, -34)
+    CreateText(p3, "navHint", 12, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 16, -64)
+    local navFind = CreateButton(p3, "在地图查看", 132, ShowTargetOnMap)
+    navFind:SetPoint("TOPLEFT", 16, -96)
+    layoutRefs.navFind = navFind
+    CreateButton(p3, "切换路线", 116, function() UI.SelectTab(2) end):SetPoint("TOPLEFT", 158, -96)
+    Card(p3, 0, -150, CONTENT_W, 252, SEC.exp, "自动标记优先目标")
     local function SkullChk(key, label, y, onClick)
-        local c = CreateFrame("CheckButton", nil, p3, "UICheckButtonTemplate")
-        c:SetSize(22, 22)
-        c:SetPoint("TOPLEFT", 12, y)
-        c:SetScript("OnClick", function(self)
-            onClick(self:GetChecked() and true or false)
+        local c = UI.ToggleSwitch(p3, label, CONTENT_W - 24, function(on)
+            onClick(on)
             UI.Refresh()
         end)
+        c:SetPoint("TOPLEFT", 12, y)
         inputs[key] = c
-        CreateText(p3, key .. "Label", 11, C.text[1], C.text[2], C.text[3], "TOPLEFT", 40, y - 3)
-            :SetText(label)
-        return c
     end
 
-    SkullChk("skullOn", "用骷髅标记附近目标", -150, function(on)
+    SkullChk("skullOn", "用骷髅标记附近目标", -178, function(on)
         IL.DB.autoSkull = on
         if IL.AutoMark then IL.AutoMark.Tick() end
     end)
-    SkullChk("skullLevel", "只标记比我低 4 级到高 3 级的怪物", -176, function(on)
+    SkullChk("skullLevel", "只标记比我低 4 级到高 3 级的怪物", -208, function(on)
         IL.DB.skullLevelFilter = on
         if IL.AutoMark then IL.AutoMark.Tick() end
     end)
-    SkullChk("skullSkin", "只标记能剥皮的怪物", -202, function(on)
+    SkullChk("skullSkin", "只标记能剥皮的怪物", -238, function(on)
         IL.DB.skullSkinOnly = on
         if IL.AutoMark then IL.AutoMark.Tick() end
     end)
-    SkullChk("skullRoute", "只标记当前路线的目标怪物", -228, function(on)
+    SkullChk("skullRoute", "只标记当前路线的目标怪物", -268, function(on)
         IL.DB.skullRouteOnly = on
         if IL.AutoMark then IL.AutoMark.Tick() end
     end)
 
-    CreateText(p3, "skullRangeLabel", 11, SEC.exp[1], SEC.exp[2], SEC.exp[3], "TOPLEFT", 12, -260)
+    CreateText(p3, "skullRangeLabel", 11, SEC.exp[1], SEC.exp[2], SEC.exp[3], "TOPLEFT", 20, -312)
         :SetText("标记范围")
-    sliders.skullRange = CreateSlider(p3, "skullRange", 100, -266, 300, 10, 60, 5,
+    sliders.skullRange = CreateSlider(p3, "skullRange", 110, -318, 370, 10, 60, 5,
         function(v)
             IL.DB.skullRange = math.floor(v)
             if IL.AutoMark then IL.AutoMark.Tick() end
         end, "%.0f 码")
 
-    CreateText(p3, "skullStatus", 11, C.ok[1], C.ok[2], C.ok[3], "TOPLEFT", 12, -282)
-    CreateText(p3, "skullTip", 10, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 12, -302):SetText(
+    CreateText(p3, "skullStatus", 11, C.ok[1], C.ok[2], C.ok[3], "TOPLEFT", 20, -346)
+    CreateText(p3, "skullTip", 10, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 20, -372):SetText(
         "手动标记后，自动标记暂停 8 秒。")
 
     ------------------------------------------------------------
@@ -2421,8 +2572,8 @@ local function BuildFrame()
 
     Card(p5, 0, 0, CONTENT_W, 168, SEC.state, "窗口与地图")
 
-    local function Switch(key, text, y, onChange, width)
-        local toggle = UI.ToggleSwitch(p5, text, width or CONTENT_W - 24, onChange)
+    local function Switch(key, text, y, onChange)
+        local toggle = UI.ToggleSwitch(p5, text, CONTENT_W - 24, onChange)
         toggle:SetPoint("TOPLEFT", 12, y)
         inputs[key] = toggle
         return toggle
@@ -2430,17 +2581,18 @@ local function BuildFrame()
 
     Switch("hudShow", "显示升级追踪框", -28, function(on)
         if on then IL.HUD.Show() else IL.HUD.Hide() end
-    end, CONTENT_W - 132)
+    end)
     local killPosBtn = CreateButton(p5, "复位击杀提示", 100, function()
         if IL.KillAlert then IL.KillAlert.ResetPos() end
     end)
-    killPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -12, -56)
+    killPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -72, -56)
+    killPosBtn:SetFrameLevel(p5:GetFrameLevel() + 3)
     Switch("killAlert", "追踪框隐藏时显示击杀提示", -56, function(on)
         if IL.KillAlert then
             IL.DB.killAlert = on
             IL.KillAlert.Apply()
         end
-    end, CONTENT_W - 132)
+    end)
 
     CreateText(p5, "killSecLabel", 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 20, -90):SetText(
         "提示时长")
@@ -2448,17 +2600,39 @@ local function BuildFrame()
         local seconds = tonumber(v)
         if seconds and IL.KillAlert then IL.KillAlert.SetDisplaySecs(seconds) end
     end)
-    CreateText(p5, "killSecUnit", 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 154, -90):SetText(
-        "秒（1–30） · 回车保存 · Esc 取消")
+    local secondsBox = inputs.killSecs
+    local savedSeconds = IL.Text(secondsBox, 12)
+    savedSeconds:SetPoint("CENTER")
+    local function paintSavedSeconds()
+        local p = IL.Palette()
+        savedSeconds:SetTextColor(unpack(p.ink))
+        if not secondsBox:HasFocus() then secondsBox:SetTextColor(0,0,0,0) end
+    end
+    IL.OnPalette(savedSeconds, paintSavedSeconds)
+    secondsBox:HookScript("OnEnter", paintSavedSeconds)
+    secondsBox:HookScript("OnLeave", paintSavedSeconds)
+    secondsBox:HookScript("OnEditFocusGained", function(self)
+        savedSeconds:Hide()
+        self:SetTextColor(unpack(IL.Palette().ink))
+        self:HighlightText()
+    end)
+    secondsBox:HookScript("OnEditFocusLost", function(self)
+        self:SetTextColor(0,0,0,0)
+        savedSeconds:Show()
+    end)
+    layoutRefs.savedSeconds = savedSeconds
+    CreateText(p5, "killSecUnit", 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 154, -90)
+        :SetText("秒  ·  输入 1–30，回车保存，Esc 取消")
 
     Switch("targetShow", "显示目标窗，可点击标记目标", -112, function(on)
         if not IL.TargetFrame then return end
         if on then IL.TargetFrame.Show() else IL.TargetFrame.Hide() end
-    end, CONTENT_W - 132)
+    end)
     local tgtPosBtn = CreateButton(p5, "复位目标窗", 100, function()
         if IL.TargetFrame then IL.TargetFrame.ResetPos() end
     end)
-    tgtPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -12, -112)
+    tgtPosBtn:SetPoint("TOPRIGHT", p5, "TOPRIGHT", -72, -112)
+    tgtPosBtn:SetFrameLevel(p5:GetFrameLevel() + 3)
 
     Switch("mapFocus", "打开地图时定位刷怪点（主城和副本除外）", -140, function(on)
         IL.DB.autoMapFocus = on
@@ -2636,7 +2810,6 @@ function UI.Relayout()
                          "recSum1", "recSum2", "recSum3", "recShotLabel", "recAnnLabel",
                          "skinNow", "skinRange", "skinRoute", "skinNext", "skinRank",
                          "skinRankA", "skinRankB", "skinRankC", "skinRankD",
-                         "skullOnLabel", "skullLevelLabel", "skullSkinLabel", "skullRouteLabel",
                          "skullStatus", "skullTip", "skullRangeLabel",
                          "statsTop", "statsMine1", "statsMine2", "statsMine3",
                          "statsMine4",
@@ -2645,7 +2818,7 @@ function UI.Relayout()
                          "scanChkLabel", "scanState", "scanTip", "scanLast",
                          "scanMapName", "scanSum", "scanListTip", "scanShare1", "scanShare2",
                          "scanMapHeadA", "scanMapHeadB", "scanMapHeadC", "scanMapHeadD", "scanMapHeadE",
-                         "mobPickPage" }) do
+                         "navHint" }) do
         W(k, pageW - 24)
     end
     W("scanChkLabel", pageW - 60)
@@ -2653,6 +2826,7 @@ function UI.Relayout()
     W("junkChkLabel", pageW - 60)
     W("faction", pageW - 24)
     W("killSecUnit", pageW - 170)
+    W("mobPickPage", pageW - 278)
     W("recShotLabel", pageW - 366)
     W("recAnnLabel", pageW - 366)
     -- 设置页字号卡:标签在左,滑块从 132 起,标签只需短宽度
@@ -2822,7 +2996,7 @@ function UI.LayoutCheck()
     end
 
     -- TAB 按钮:总宽不能超内容宽度,每个按钮的文字不能比按钮还宽
-    local tabGap, tabW = 4, 0
+    local tabGap, tabW = TAB_GAP, 0
     if tabBtns[1] and tabBtns[1].GetWidth then
         local okw, w0 = pcall(function() return tabBtns[1]:GetWidth() end)
         if okw and type(w0) == "number" then tabW = w0 end
@@ -2861,9 +3035,9 @@ function UI.SelectTab(idx)    if idx < 1 or idx > NTABS then return end
         if tabBtns[k] then
             local b = tabBtns[k]
             b:SetSelected(k == idx)
-            if k == idx then b.activeMark:Show() else b.activeMark:Hide() end
         end
     end
+    if layoutRefs.alignTab then layoutRefs.alignTab(idx, changed and UI.IsShown()) end
     if frame and frame:IsShown() then
         UI.Refresh()
         if changed and pages[idx] then IL.FadeIn(pages[idx]) end
@@ -3124,10 +3298,16 @@ function UI.RefreshMobPick()
         end
     end
     if mobScopeBtn then
-        mobScopeBtn:SetText((scope == "map") and "整图" or "本段")
+        mobScopeBtn:SetText(scope == "map" and "只看本段" or "查看整图")
     end
-    if mobPrevBtn then mobPrevBtn:SetAlpha(mobPage > 1 and 1 or 0.35) end
-    if mobNextBtn then mobNextBtn:SetAlpha(mobPage < pages and 1 or 0.35) end
+    if mobPrevBtn and mobNextBtn then
+        mobPrevBtn:SetText(pages > 1 and mobPage == 1 and "末页" or "上一页")
+        mobNextBtn:SetText(pages > 1 and mobPage == pages and "首页" or "下一页")
+        mobPrevBtn:SetEnabled(pages > 1)
+        mobNextBtn:SetEnabled(pages > 1)
+        mobPrevBtn:SetAlpha(pages > 1 and 1 or 0.45)
+        mobNextBtn:SetAlpha(pages > 1 and 1 or 0.45)
+    end
 end
 
 -- 当前等级的最优路线排行:按"真实怪物等级离玩家等级多近"排序
@@ -3190,13 +3370,13 @@ local function RouteBand(seg)
     return seg.minL == seg.maxL and tostring(seg.minL) or string.format("%d–%d", seg.minL, seg.maxL)
 end
 
+local function BrowsedPlanOptions(def)
+    return { startLine = def.key, faction = IL.DB.faction, routeMode = "optimal", hardcore = def.hardcore == true }
+end
+
 local function WriteBrowsedLine()
     local def = IL.Core.GetLineDef(pickerLineKey)
-    if not def then return end
-    print("[纯打怪升级] " .. def.name .. " · 完整路线")
-    for _, seg in ipairs(IL.Core.GetLineSegs(def.key)) do
-        print(string.format("  %s级  %s  %s", RouteBand(seg), seg.map or "未知地图", seg.mob or ""))
-    end
+    if def then IL.Core.PrintPlan(IL.DB.faction, BrowsedPlanOptions(def)) end
 end
 
 local function ApplyBrowsedLine()
@@ -3217,6 +3397,7 @@ end
 local function EnsureRoutePicker()
     if routePicker then return end
     routePicker = CreateFrame("Frame", "IL_RoutePicker", UIParent)
+    if UISpecialFrames then table.insert(UISpecialFrames, "IL_RoutePicker") end
     routePicker:SetSize(600, 434)
     routePicker:SetPoint("CENTER")
     routePicker:SetMovable(true)
@@ -3373,12 +3554,13 @@ function UI.RefreshRoutePicker()
         or def.key == "Shared" and "启用通用主线" or "设为自动起手线") or "无线可用"
     routePicker.setLineBtn:SetText(lineApplied and "此线路已启用" or applyText)
     routePicker.setLineBtn:SetEnabled(not not (def and not lineApplied))
-    routePicker.setLineBtn:SetSelected(not not lineApplied)
+    routePicker.setLineBtn:SetSelected(not not (def and not lineApplied))
     routePicker.setLineBtn:SetAlpha(lineApplied and 0.76 or 1)
     routePicker.printBtn:SetEnabled(def ~= nil)
 
     local used = 0
-    for i, seg in ipairs(IL.Core.GetLineSegs(pickerLineKey)) do
+    local plan = def and IL.Core.BuildOptimalPlan(db.faction, BrowsedPlanOptions(def)) or {}
+    for _, seg in ipairs(plan) do
         local near = seg.maxL >= level - 4 and seg.minL <= level + 8
         if near or not filterNear then
             used = used + 1
@@ -3400,7 +3582,7 @@ function UI.RefreshRoutePicker()
                 hardcore and "按角色等级和已知怪物等级自动安排" or "点击固定此路段")
             b:SetSelected(current)
             b:PaintLabels(IL.Palette())
-            local key = pickerLineKey .. ":" .. i
+            local key = IL.Core.GetSegKey(seg)
             if hardcore then
                 b:SetScript("OnClick", nil)
             else
@@ -3448,7 +3630,6 @@ function UI.ApplyRoute(seg, startingNav, keepMobPick)
     end
     UI.Refresh()
     if IL.HUD and IL.HUD.Refresh then IL.HUD.Refresh() end
-    if routePicker and routePicker:IsShown() then UI.RefreshRoutePicker() end
 end
 
 function UI.ApplyCurrentRoute(keepMobPick)
@@ -3510,10 +3691,14 @@ UI._inputs = inputs
 
 function UI.Refresh()
     if IL.instancePaused then return end
+    if routePicker and routePicker:IsShown() then UI.RefreshRoutePicker() end
     if not frame then return end
     local state = IL.Core.GetPlayerState()
-    fs.title:SetText(state and "升级助手" or "升级助手    等待角色数据")
-    if not state then return end
+    if not state then
+        fs.identity:SetText("等待读取角色")
+        layoutRefs.navToggle:Disable()
+        return
+    end
 
     -- 阵营 / 种族 / 起手线 全部按角色自动同步,不需要玩家手选
     if IL.Core.SyncIdentity then IL.Core.SyncIdentity() end
@@ -3551,7 +3736,9 @@ function UI.Refresh()
         local text = val ~= nil and tostring(val) or ""
         if box:GetText() ~= text then box:SetText(text) end
     end
-    initText(inputs.killSecs, IL.KillAlert and IL.KillAlert.GetDisplaySecs() or (db.killAlertSecs or 2))
+    local seconds = IL.KillAlert and IL.KillAlert.GetDisplaySecs() or (db.killAlertSecs or 2)
+    initText(inputs.killSecs, seconds)
+    layoutRefs.savedSeconds:SetText(tostring(seconds))
     initText(inputs.manual, db.manualXP)
     initText(inputs.mobLevel, db.mobLevel or (state and state.level))
 
@@ -3583,10 +3770,14 @@ function UI.Refresh()
     initSlider(sliders.hudTextScale, (IL.HUD and IL.HUD.GetTextScale and IL.HUD.GetTextScale()) or 1)
     initSlider(sliders.hudZoom, (IL.HUD and IL.HUD.GetZoom and IL.HUD.GetZoom()) or 1)
 
-    local myRace, _, _, myStart = IL.Core.GetRaceInfo()
-    IL.FitBox(fs.faction, string.format("%s / %s / %s",
-        db.faction == "Alliance" and "联盟" or "部落",
-        myRace or "?", myStart or "自动线路"), CONTENT_W - 24, 18, 10)
+    local myRace = IL.Core.GetRaceInfo()
+    local faction = db.faction == "Alliance" and "联盟" or "部落"
+    local line = IL.Core.GetLineDef(db.startLine)
+    local route = (db.routeMode == "optimal" and not IL.Core.IsHardcore(db) and not db.forceMap
+        and line and line.name) or (db.forceMap and db.routeKey and "固定路段") or IL.Core.RouteModeName(db)
+    IL.Truncate(fs.identity, string.format("%d 级  ·  %s  ·  %s", state.level, faction, seg and seg.map or route), 242)
+    IL.FitBox(fs.faction, string.format("%s  ·  %s  ·  %s", faction, myRace or "?", route), CONTENT_W - 24, 18, 10)
+    UpdateNavigation(seg)
     if state.isMax then
         fs.xp:SetText("等级 " .. state.level .. "  |  已满级")
         fs.rest:SetText("")
@@ -3631,7 +3822,7 @@ function UI.Refresh()
         local auto = not isMapMode and not hardcore and not gold and not lockedRoute
         layoutRefs.autoBtn:SetSelected(auto)
         layoutRefs.autoBtn:SetText(lockedRoute and "恢复自动升级" or "自动升级")
-        layoutRefs.goldBtn:SetSelected(gold)
+        layoutRefs.goldBtn:SetSelected(gold and not lockedRoute)
         layoutRefs.hardcoreBtn:SetSelected(hardcore)
         layoutRefs.pickBtn:SetSelected(browseMaps or isMapMode)
         layoutRefs.pickBtn:SetText(browseMaps and "返回路线" or "自选地图")
@@ -3649,6 +3840,9 @@ function UI.Refresh()
         end
         IL.Truncate(fs.routeSummary, info, CONTENT_W - 36)
     end
+    layoutRefs.routeDetail:SetShown(not browseMaps and (hardcore or isMapMode))
+    fs.emptyHint:SetText(hardcore and "想继续一命模式，可保留当前设置。选择「自动升级」会退出一命模式。"
+        or "选择「自选地图」查看其他区域，或打开路线库浏览可用路段。")
     local canRecommend = not hardcore and not browseMaps and db.routeMode == "optimal" and seg ~= nil
     if layoutRefs.dynamic then
         local enabled = db.dynamicMobs ~= false
@@ -3658,10 +3852,13 @@ function UI.Refresh()
     end
     UI.RefreshStyles(db, not browseMaps and seg or nil)
     if fs.routeHint then
-        fs.routeHint:SetShown(not browseMaps and not canRecommend)
-        fs.routeHint:SetText(hardcore and "自动挑选比你低至少 4 级的怪物"
+        fs.routeHint:SetShown(not browseMaps and (not canRecommend or db.dynamicMobs == false))
+        fs.routeHint:ClearAllPoints()
+        fs.routeHint:SetPoint("TOPLEFT", contents[2], "TOPLEFT", canRecommend and 146 or 12, -90)
+        fs.routeHint:SetText(canRecommend and "开启后可按单刷、群刷、稳妥或剥皮偏好推荐怪物。"
+            or hardcore and "只推荐至少比你低 4 级的怪物"
             or lockedRoute and "点「恢复自动升级」重新按等级选路"
-            or "点击下方地图可暂时固定路段")
+            or seg and "点击下方地图可暂时固定路段" or "请浏览路线库或自选地图。")
     end
     if layoutRefs.contA then
         local cont = db.pickCont or "e"
@@ -3695,7 +3892,7 @@ function UI.Refresh()
         end
         local current
         for i, item in ipairs(shown) do
-            if item.segment == seg or (browseMaps and item.id == segMap) then current = i; break end
+            if (item.segment and item.segment == seg) or (browseMaps and item.id == segMap) then current = i; break end
         end
         local activeKey = seg and IL.Core.GetSegKey(seg) or ""
         local listKey = (browseMaps and cont or scope) .. "|" .. activeKey
@@ -3722,6 +3919,8 @@ function UI.Refresh()
         layoutRefs.mapNext:SetShown(pages > 1)
         layoutRefs.mapPrev:SetEnabled(mapPage > 1)
         layoutRefs.mapNext:SetEnabled(mapPage < pages)
+        layoutRefs.mapPrev:SetAlpha(mapPage > 1 and 1 or 0.45)
+        layoutRefs.mapNext:SetAlpha(mapPage < pages and 1 or 0.45)
         fs.mapPageLbl:SetShown(#shown > 0)
         fs.mapPageLbl:SetText(string.format("%d / %d 页 · %d %s", mapPage, pages, #shown, browseMaps and "张地图" or "个路段"))
     end
@@ -3750,6 +3949,9 @@ function UI.Refresh()
             end
             local target = IL.Efficiency and IL.Efficiency.Get(seg)
             local key = IL.Core.GetSegKey(seg)
+            if hardcore then
+                titleTxt = string.format("一命可选目标  ·  怪物最高 %d 级", state.level - 4)
+            end
             if db.mobPick and db.mobPick[key] then
                 titleTxt = "可打怪物 · 已锁定，再点解锁" .. riskTag
             elseif IL.Efficiency and IL.Efficiency.Locked(seg) then
@@ -3765,7 +3967,7 @@ function UI.Refresh()
                 local detail = (target.intel and target.intel.name) or target.reason
                 local why = detail and detail ~= "预计效率" and (" · "..detail) or ""
                 titleTxt = string.format("可打怪物 · %s%s · 约 %d 经验/小时",style,why,target.rate)..source..riskTag
-            elseif IL.Efficiency and db.dynamicMobs ~= false and db.routeMode == "optimal" then
+            elseif not hardcore and IL.Efficiency and db.dynamicMobs ~= false and db.routeMode == "optimal" then
                 titleTxt = "可打怪物 · 暂无合适目标，沿用路线" .. riskTag
             end
             IL.Truncate(rc2.title,IL.Clean(titleTxt),rc2.w-TEXT_LEFT-6)

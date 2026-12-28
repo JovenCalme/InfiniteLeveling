@@ -1121,6 +1121,17 @@ function Nav.ResumeAfterInstance(seg, faction)
     return false
 end
 
+-- 浏览地图可以临时改变焦点，导航状态只读取实际引导的坐标。
+function Nav.GetGuidance()
+    if auto then
+        if auto.flight then return nil, auto.flight end
+        if auto.transfer then return nil, IL.Travel.StepLabel(auto.transfer) end
+        if auto.waitForWaypoint then return nil, nil, "保留了你的地图标记，清除后将自动继续。" end
+        if auto.refreshPending then return nil, nil, "暂缓更新，脱战或升级完成后继续。" end
+    end
+    return activePoint
+end
+
 function Nav.IsAutoRunning()
     return auto ~= nil
 end

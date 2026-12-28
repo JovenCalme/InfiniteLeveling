@@ -1573,16 +1573,16 @@ function Core.GetOptimalRoute(level, faction, db)
 end
 
 -- 打印 1-60 完整最优路线(聊天框)
-function Core.PrintPlan(faction)
+function Core.PrintPlan(faction, preview)
     faction = faction or (IL.DB and IL.DB.faction) or "Horde"
-    local plan, lineKey = Core.BuildOptimalPlan(faction)
+    local plan, lineKey = Core.BuildOptimalPlan(faction, preview)
     local def = lineKey and Core.GetLineDef(lineKey) or nil
     if #plan == 0 then
         print("[纯打怪升级] 没有可用的最优路线数据.")
         return
     end
     print(string.format("|cff8fbad1[纯打怪升级]|r %s(%d-%d, 共 %d 段)  起手线: %s",
-        Core.RouteModeName(), plan[1].minL, plan[#plan].maxL, #plan, (def and def.name) or "通用"))
+        Core.RouteModeName(preview), plan[1].minL, plan[#plan].maxL, #plan, (def and def.name) or "通用"))
     for i = 1, #plan do
         local s2 = plan[i]
         local lo, hi = Core.SegMobRange(s2)
@@ -1599,7 +1599,11 @@ function Core.PrintPlan(faction)
     for _, n in pairs(counts.SCAN) do scanN = scanN + n end
     print(string.format("  怪物库: %d 条 / %d 张图   内置刷点记录: %d 条   插件 v%s",
         nmob, nmap, scanN, tostring(IL.Version or "?")))
-    print("  用这条路线: /il optimal    查看当前段: /il route")
+    if preview then
+        print("  这是路线预览，当前路线保持不变。")
+    else
+        print("  用这条路线: /il optimal    查看当前段: /il route")
+    end
 end
 
 function Core.GetSegLine(seg)

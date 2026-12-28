@@ -225,6 +225,26 @@ assert(autoOnlyRows > 10)
 findButton("等级附近").scripts.OnClick()
 assert(findButton("等级附近").selected)
 Core.UseOptimalRoute()
+IL.DB.startLine = "HordeTirisfal"
+level = 45
+IL.UI.ShowRoutePicker()
+local current = IL.UI.CurrentSeg()
+local currentKey = Core.GetSegKey(current)
+assert(currentKey:match("^Shared:"))
+local sharedRow
+for _, row in ipairs(allFrames) do
+    if row.kind == "Button" and row.level and row.shown and row.selected then sharedRow = row end
+end
+assert(sharedRow, "the current shared segment is missing from the starter line")
+messages = {}
+print = function(message) messages[#messages + 1] = message end
+findButton("完整路线发到聊天").scripts.OnClick()
+print = oldPrint
+assert(messages[1]:find("-60,", 1, true), "printed plan stops at the end of the starter zone")
+assert(IL.DB.startLine == "HordeTirisfal" and IL.DB.routeMode == "optimal")
+sharedRow.scripts.OnClick(sharedRow)
+assert(IL.DB.routeKey == currentKey and IL.UI.CurrentSeg() == current, "wrong key for shared route")
+Core.UseOptimalRoute()
 level=10
 print("route picker buttons switch gold and hardcore")
 
