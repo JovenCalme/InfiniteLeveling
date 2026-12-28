@@ -21,7 +21,11 @@ Leveling.lua
 Travel.lua
 Nav.lua
 WorldMap.lua
+GatherItems.lua
+GatherZones.lua
+Gathering.lua
 Skinning.lua
+GatherView.lua
 AutoMark.lua
 Stats.lua
 Deleter.lua

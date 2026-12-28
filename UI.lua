@@ -122,7 +122,7 @@ local function Card(p, x, y, w, h, color, title)
 end
 
 
-local TAB_LABELS = { "概览", "路线", "导航", "记录", "统计", "剥皮", "销毁", "寻怪", "设置", "说明" }
+local TAB_LABELS = { "概览", "路线", "导航", "记录", "统计", "专业", "销毁", "寻怪", "设置", "说明" }
 local NTABS = #TAB_LABELS
 pages = {}
 contents = {}
@@ -1910,7 +1910,18 @@ end
 -- ============================================================
 local skinRows = {}      -- 对照表每行 {a,b,c,skill,level}
 
-local function BuildSkinPage(p)
+local function BuildSkinPage(page)
+    local card = Card(page, 0, 0, CONTENT_W, 150, SEC.skin, "本地图采集")
+    card.view = IL.Gather.CreateView(page, CONTENT_W - 32, true)
+    card.view.frame:SetPoint("TOPLEFT", 16, -31)
+    card.legend = IL.Text(page, 11)
+    card.legend:SetJustifyH("LEFT")
+    card.legend:SetWidth(CONTENT_W - 32)
+    layoutRefs.gather = card
+    local p = CreateFrame("Frame", nil, page)
+    card.details = p
+    p:SetSize(CONTENT_W, 660)
+    p:SetPoint("TOPLEFT", 0, -158)
     -- 卡 1:当前技能
     Card(p, 0, 0, CONTENT_W, 186, SEC.skin, "当前剥皮技能")
     CreateText(p, "skinNow", 18, SEC.skin[1], SEC.skin[2], SEC.skin[3], "TOPLEFT", 12, -30,
@@ -1946,9 +1957,10 @@ local function BuildSkinPage(p)
         local c = CreateText(p, "skinLth" .. i, 11, C.dim[1], C.dim[2], C.dim[3], "TOPLEFT", 260, y)
         a:SetText(string.format("%d 点", tiers[i].skill))
         b:SetText(string.format("1-%d 级", tiers[i].level))
+        c:SetWordWrap(false)
         c:SetText(tiers[i].leather)
         skinRows[i] = { a = a, b = b, c = c, skill = tiers[i].skill,
-                        level = tiers[i].level, leather = tiers[i].leather }
+                        level = tiers[i].level, materials = IL.Skin.Materials(tiers[i].level) }
     end
 
     -- 卡 3:升阶条件与剥皮常识
@@ -1967,7 +1979,28 @@ end
 function UI.RefreshSkinPage()
     if not contents[6] or not IL.Skin then return end
     local info = IL.Skin.Get()
-    if not fs.skinNow then return end
+    local card = layoutRefs.gather
+    if not fs.skinNow or not card then return end
+    local rows = IL.Gather.Rows()
+    local first = rows[1]
+    local zone = first and (first.zone or (first.mapID and "当前地图" or "正在定位"))
+    card.title:SetText(zone and ("本地图采集  ·  " .. zone) or "采集专业")
+    local h = 31 + card.view:Layout(rows, 1)
+    card.legend:ClearAllPoints()
+    card.legend:SetPoint("TOPLEFT", 16, -h-3)
+    card.legend:SetTextColor(unpack(IL.Palette().muted))
+    local tip = first and rows[#rows].reference and "本图缺少可剥怪物记录，皮料按当前技能估算。"
+        or "皮料按本图可剥怪物等级估算，仅供参考。"
+    card.legend:SetText(first and (IL.Gather.Legend() .. "\n名称后的数字是所需技能点。" .. tip)
+        or "学习采矿、采药或剥皮后，这里会显示技能点和本地图的采集材料。")
+    h = h + card.legend:GetStringHeight() + 14
+    card.h = h
+    card.bg:SetHeight(h)
+    card.bar:SetHeight(h)
+    card.details:ClearAllPoints()
+    card.details:SetPoint("TOPLEFT", 0, -h-8)
+    PAGE_H[6] = h + 668
+    contents[6]:SetHeight(PAGE_H[6])
 
     if not info.found then
         fs.skinNow:SetText("未学剥皮")
@@ -1977,7 +2010,7 @@ function UI.RefreshSkinPage()
         fs.skinNext:SetText("")
         fs.skinRank:SetText("学习后自动显示技能点。")
     else
-        fs.skinNow:SetText(string.format("剥皮 %d / %d    %s", info.skill, info.max,
+        fs.skinNow:SetText(string.format("|T%s:20:20|t 剥皮 %d / %d    %s", info.icon, info.skill, info.max,
             info.rankName or ""))
         fs.skinRange:SetText(string.format(
             "可剥皮的怪物最高 %d 级", info.maxMob))
@@ -2031,7 +2064,8 @@ function UI.RefreshSkinPage()
         PanelColor(row.a, ca[1], ca[2], ca[3])
         PanelColor(row.b, cb[1], cb[2], cb[3])
         PanelColor(row.c, cc[1], cc[2], cc[3])
-        row.c:SetText(on and (">> " .. (row.leather or "")) or (row.leather or ""))
+        local label = IL.Gather.LeatherLabel(row.materials, info.effective)
+        row.c:SetText((on and ">> " or "") .. label)
     end
 end
 
@@ -2103,7 +2137,7 @@ local function BuildHelpPage(p)
         { C.gold,   "剩余", "按每只怪的经验估算，已计入双倍经验。" },
         { C.accent, "进度", "进度条显示本级经验，展开可看击杀数和预计总数。" },
         { C.title,  "用时", "战斗用时只统计完成击杀的战斗，不含赶路与休息。" },
-        { C.ok,     "剥皮", "绿色表示技能足够，橙色表示部分怪物等级过高。" },
+        { C.ok,     "采集", "红色材料暂时无法采集。打开专业页查看技能门槛和颜色含义。" },
         { C.warn,   "导航", "点击停止导航后不会自动重启。再次点击即可跟随路线。" },
         { C.danger, "销毁", "请先核对名单。清空名单不会恢复已销毁的物品。" },
     }
@@ -2826,7 +2860,7 @@ local function BuildFrame()
     ------------------------------------------------------------
     -- 页 6:剥皮技能(1-300 对照表 / 当前技能 / 和刷怪路线联动)
     ------------------------------------------------------------
-    SafePage(6, "剥皮", BuildSkinPage, contents[6])
+    SafePage(6, "专业", BuildSkinPage, contents[6])
 
     ------------------------------------------------------------
     -- 页 7:自动销毁(名单 / 开关 / 批量清理)

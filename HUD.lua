@@ -49,7 +49,7 @@ end
 local fontBase = {}      -- [fontstring] = 设计字号(未乘系数)
 local fontTone = {}
 local lightText
-local skinWarning = false
+local gathering
 
 local function FontFlags()
     return lightText and "" or "OUTLINE"
@@ -59,12 +59,6 @@ local function TextColor(fs, rgb)
     fs:SetTextColor(rgb[1], rgb[2], rgb[3])
 end
 
-local function SkinColor(palette)
-    if palette.light then
-        return skinWarning and {0.39, 0.19, 0.02} or {0.06, 0.28, 0.15}
-    end
-    return skinWarning and HC.warn or HC.ok
-end
 local lastZEff = 1       -- 屏幕夹紧后的实际视觉系数
 
 function HUD.TextScale()
@@ -339,7 +333,6 @@ function HUD.ApplyAppearance()
             end
         end
     end
-    TextColor(texts.skinMain, SkinColor(palette))
     gripTex:SetVertexColor(ink[1], ink[2], ink[3], 1)
     gripTex:SetAlpha(0.85)
 end
@@ -404,7 +397,7 @@ end
 -- ============================================================
 -- 流式布局:所有元素从上往下排,每行高度按换行后的实际高度取.
 -- ============================================================
-local function Layout()
+local function Layout(rows, routeHigh)
     if not frame or not content then return end
     local W = BASE_W - PAD * 2
     local y = -30
@@ -478,7 +471,9 @@ local function Layout()
     Finish("exp", y)
     y = y - 9
     y = Begin("state", y)
-    Put(texts.skinMain, PAD + 2, 4)
+    gathering.frame:ClearAllPoints()
+    gathering.frame:SetPoint("TOPLEFT", PAD + 2, y)
+    y = y - gathering:Layout(rows, HUD.TextScale(), routeHigh)
     Details("state", texts.line)
     y = Begin("stat", y)
     Details("stat", texts.pace, texts.stats, texts.time, texts.spellDmg, texts.physDmg,
@@ -564,7 +559,7 @@ function HUD.Init()
     T("goldTotal", HC.text[1], HC.text[2], HC.text[3], PAD, -410)
     T("goldSell", HC.text[1], HC.text[2], HC.text[3], PAD, -428)
 
-    T("skinMain", HC.ok[1], HC.ok[2], HC.ok[3], PAD, -378)
+    gathering = IL.Gather.CreateView(content, BASE_W - PAD * 2 - 4)
 
 
     HUD.btnAuto = MakeButton("自动导航", function()
@@ -960,10 +955,10 @@ function HUD.Refresh()
         Summary("exp", "等待经验数据")
         Summary("state", "等待区域数据")
         texts.title:SetText("升级追踪")
-        for _, f in ipairs({texts.xp, texts.detail, texts.mobxp, texts.time, texts.line, texts.skinMain}) do
+        for _, f in ipairs({texts.xp, texts.detail, texts.mobxp, texts.time, texts.line}) do
             f:SetText("")
         end
-        Layout()
+        Layout(IL.Gather.Rows())
         return
     end
     texts.title:SetText(string.format("升级追踪    %d 级", state.level))
@@ -1013,8 +1008,10 @@ function HUD.Refresh()
         end
     end
 
+    local routeHigh
     if seg then
         local lo, hi = IL.Core.SegMobRange(seg)
+        routeHigh = hi
 
         -- "部落-杜隆塔尔线 [主线]"是旧的线路概念,现在只有两种模式:
         --   自动匹配(按种族+等级挑最优) / 手动选图(玩家自己点)
@@ -1050,17 +1047,6 @@ function HUD.Refresh()
         texts.line:SetText(hardcore and "一命安全线" or "")
     end
 
-    local skin = IL.Skin and IL.Skin.Get()
-    if skin and skin.found then
-        local hi
-        if seg then hi = select(2, IL.Core.SegMobRange(seg)) end
-        skinWarning = hi and hi > skin.maxMob
-        TextColor(texts.skinMain, SkinColor(IL.Palette()))
-        Fit(texts.skinMain, string.format("剥皮 %d/%d    可剥至 %d 级", skin.skill, skin.max, skin.maxMob), maxW)
-    else
-        texts.skinMain:SetText("")
-    end
-
     if state.isMax then
         Summary("exp", "已满级")
         xpFraction = nil
@@ -1090,5 +1076,5 @@ function HUD.Refresh()
         local elapsed = IL.Leveling and IL.Leveling.GetElapsed and IL.Leveling.GetElapsed()
         Fit(texts.time, elapsed and ("本级战斗 " .. IL.Leveling.FormatDuration(elapsed)) or "", maxW)
     end
-    Layout()
+    Layout(IL.Gather.Rows(), routeHigh)
 end

@@ -18,9 +18,6 @@ local addonName, IL = ...
 IL.Skin = {}
 local S = IL.Skin
 
-local NAME_CN = "剥皮"
-local NAME_EN = "Skinning"
-
 -- 训练层级(上限 / 学习前置).本服与经典一致.
 S.RANKS = {
     { name = "学徒",   cap = 75,  skill = 0,   level = 1 },
@@ -31,18 +28,6 @@ S.RANKS = {
 
 -- 对照表用的技能档位(每 25 点一档,最后正好 300)
 local TIERS = { 1, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300 }
-
--- 每档大致能剥到的皮料(经典顺序,仅作参考提示)
-local function LeatherHint(skill)
-    if skill < 50 then return "轻皮" end
-    if skill < 75 then return "轻皮/中皮" end
-    if skill < 125 then return "中皮" end
-    if skill < 150 then return "中皮/重皮" end
-    if skill < 200 then return "重皮" end
-    if skill < 225 then return "重皮/厚皮" end
-    if skill < 275 then return "厚皮" end
-    return "硬甲皮"
-end
 
 -- ============================================================
 -- 规则换算
@@ -66,6 +51,25 @@ function S.SkillForLevel(level)
     if level <= 20 then return (level - 10) * 10 end
     if level > 60 then level = 60 end
     return level * 5
+end
+
+-- 对照表只列常见皮革，不将稀有毛皮和区域特产当成通用产物。
+local regular = { [2318]=true, [2319]=true, [4234]=true, [4304]=true, [8170]=true }
+function S.Materials(level)
+    local items = {}
+    for _, item in ipairs(IL.GatherLeather) do
+        if (regular[item.item] or (item.item == 2934 and level < 6))
+            and item.low <= level and level <= item.high then
+            items[#items+1] = {name=item.name, icon=item.icon, item=item.item, skill=S.SkillForLevel(item.low)}
+        end
+    end
+    return items
+end
+
+local function LeatherHint(skill)
+    local names = {}
+    for _, item in ipairs(S.Materials(S.MaxLevelForSkill(skill))) do names[#names+1] = item.name end
+    return table.concat(names, "/")
 end
 
 -- 下一档(技能点上限 + 对应的怪级),已满级返回 nil
@@ -102,102 +106,20 @@ function S.Tiers()
     return out
 end
 
--- ============================================================
--- 读取当前剥皮技能
---   优先 GetProfessions + GetProfessionInfo(不受技能书折叠影响),
---   再退回遍历 GetNumSkillLines + GetSkillLineInfo.
---   全程 pcall:老客户端缺 API 时只是读不到,不会报错.
--- ============================================================
-local cache, cacheAt = nil, 0
-local TTL = 2
-
-local function Now()
-    if type(GetTime) == "function" then
-        local ok, t = pcall(GetTime)
-        if ok and type(t) == "number" then return t end
-    end
-    if type(time) == "function" then return time() end
-    return 0
-end
-
-local function NameMatch(nm)
-    if type(nm) ~= "string" then return false end
-    if nm == NAME_CN or nm == NAME_EN then return true end
-    if string.find(nm, NAME_CN, 1, true) then return true end
-    return false
-end
-
-local function ReadFromProfessions()
-    if type(GetProfessions) ~= "function" then return nil end
-    local r = { pcall(GetProfessions) }
-    if not r[1] then return nil end
-    local list = {}
-    if type(r[2]) == "table" then
-        for _, v in pairs(r[2]) do
-            if IL.Num and IL.Num(v) then list[#list + 1] = v end
-        end
-    else
-        for i = 2, #r do
-            if IL.Num and IL.Num(r[i]) then list[#list + 1] = r[i] end
-        end
-    end
-    if #list == 0 or type(GetProfessionInfo) ~= "function" then return nil end
-    for i = 1, #list do
-        local pi = { pcall(GetProfessionInfo, list[i]) }
-        if pi[1] and NameMatch(pi[2]) then
-            -- 约定返回值:name, texture/icon, rank, maxRank
-            local rank = IL.Num and IL.Num(pi[4]) or 0
-            local max = IL.Num and IL.Num(pi[5]) or 0
-            if rank > 0 then
-                return { found = true, name = pi[2], skill = rank, max = (max > 0 and max or 300) }
-            end
-        end
-    end
-    return nil
-end
-
-local function ReadFromSkillLines()
-    if type(GetNumSkillLines) ~= "function" or type(GetSkillLineInfo) ~= "function" then
-        return nil
-    end
-    local okn, n = pcall(GetNumSkillLines)
-    n = okn and IL.Num and IL.Num(n) or nil
-    if not n or n <= 0 then return nil end
-    for i = 1, n do
-        local r = { pcall(GetSkillLineInfo, i) }
-        if r[1] and not r[3] and NameMatch(r[2]) then
-            -- 约定返回值:name, isHeader, isExpanded, rank, temp, modifier, maxRank
-            local rank = IL.Num and IL.Num(r[5]) or 0
-            local max = IL.Num and IL.Num(r[8]) or 0
-            if rank > 0 then
-                return { found = true, name = r[2], skill = rank, max = (max > 0 and max or 300) }
-            end
-        end
-    end
-    return nil
-end
-
--- 返回 {found, name, skill, max, maxMob, range}
+-- 共享专业缓存，保留原有剥皮页、自动标记与命令所用的查询接口。
 function S.Get(force)
-    local now = Now()
-    if not force and cache and (now - cacheAt) < TTL then return cache end
-    local info = ReadFromProfessions() or ReadFromSkillLines()
-    if type(info) ~= "table" then info = { found = false } end
-    if info.found then
-        info.maxMob = S.MaxLevelForSkill(info.skill)
+    local info = IL.Gather.Skills(force).skinning
+    if not info then return {found=false, maxMob=0, range="-"} end
+    if not info.maxMob then
+        info.maxMob = S.MaxLevelForSkill(info.effective)
         info.range = "Lv1-" .. tostring(info.maxMob)
         info.rankName = S.RankOf(info.skill).name
-    else
-        info.maxMob = 0
-        info.range = "-"
-        info.rankName = nil
     end
-    cache, cacheAt = info, now
     return info
 end
 
 function S.Invalidate()
-    cache, cacheAt = nil, 0
+    IL.Gather.Invalidate()
 end
 
 -- ============================================================

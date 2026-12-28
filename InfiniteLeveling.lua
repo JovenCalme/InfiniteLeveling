@@ -698,7 +698,7 @@ local function ResumeInstance()
     lastLevel,lastXP,lastXPMax,lastRest=ReadXPState()
     SafeCall("金币基准",IL.Stats and IL.Stats.RebaseMoney)
     SafeCall("怪物缓存",IL.Core.ClearMobCache)
-    SafeCall("剥皮技能",IL.Skin and IL.Skin.Invalidate)
+    SafeCall("采集专业",IL.Skin and IL.Skin.Invalidate)
     for i=1,#awakeTasks do awakeTasks[i]() end
     awakeTasks={}
     SafeCall("推荐",function() IL.Efficiency.Refresh(level,"route") end)
@@ -820,7 +820,7 @@ local function InitModulesOnce()
         SafeCall("Records", IL.Records and IL.Records.OnLogin)
         SafeCall("TargetFrame", IL.TargetFrame and IL.TargetFrame.Apply)
         SafeCall("MobTip", IL.MobTip and IL.MobTip.Init)
-        SafeCall("剥皮技能", IL.Skin and IL.Skin.Init)
+        SafeCall("采集专业", IL.Skin and IL.Skin.Init)
         SafeCall("自动标记", IL.AutoMark and IL.AutoMark.Init)
     end)
 
@@ -948,8 +948,13 @@ HandleEvent = function(event, ...)
         if IL.Scan and IL.Scan.OnTargetChanged then pcall(IL.Scan.OnTargetChanged) end
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if IL.Scan and IL.Scan.OnNamePlate then pcall(IL.Scan.OnNamePlate, arg1) end
-    elseif event == "ZONE_CHANGED_NEW_AREA" then
-        if IL.Scan and IL.Scan.OnZoneChanged then pcall(IL.Scan.OnZoneChanged) end
+    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "ZONE_CHANGED_NEW_AREA" and IL.Scan and IL.Scan.OnZoneChanged then pcall(IL.Scan.OnZoneChanged) end
+        if modInited and IL.Gather then
+            IL.Gather.Invalidate()
+            if IL.HUD then IL.HUD.Refresh() end
+            if IL.UI and IL.UI.IsShown() then IL.UI.Refresh() end
+        end
     elseif event == "PLAYER_MONEY" then
         if IL.Stats and IL.Stats.OnMoney then pcall(IL.Stats.OnMoney) end
         -- 屏幕端金币行节流刷新(1 秒最多 1 次,打怪连拾不会刷屏)
@@ -966,7 +971,7 @@ HandleEvent = function(event, ...)
         if IL.Stats and IL.Stats.OnMerchant then pcall(IL.Stats.OnMerchant, false) end
     elseif event == "SKILL_LINES_CHANGED" or event == "PLAYER_SKILL_CHANGED"
         or event == "CHAT_MSG_SKILL" then
-        -- 剥皮涨点/学新专业:清缓存,常驻框与面板马上跟着更新
+        -- 学习、遗忘和涨点后，重新读取采集专业。
         if IL.Skin then
             IL.Skin.Invalidate()
             if IL.HUD and IL.HUD.Refresh then IL.HUD.Refresh() end
@@ -1039,7 +1044,7 @@ local HELP_ALL = {
     "  /il skullrange <码>  设置自动标记范围,如 /il skullrange 30",
     "  /il skullmode [条件]  标记条件:level 等级筛选 / skin 只标可剥皮 / route 只标路线怪 / reset",
     "  /il skulltest        在当前目标头顶试画骷髅 6 秒(确认能看见标记)",
-    "  /il skin             剥皮技能:当前技能/能剥几级怪/还差多少点(并打开剥皮页)",
+    "  /il skin             剥皮技能:当前技能/能剥几级怪/还差多少点(并打开专业页)",
     "  /il skin <技能点>    查某个技能点能剥几级怪,如 /il skin 150",
     "  /il stats             击杀统计:官方消灭总数/世界总数 + 本插件累计(并打开统计页)",
     "  /il statsreset       清空本次与累计击杀统计",
