@@ -17,7 +17,9 @@ IL.MobLevelText = function(lo,hi) return tostring(lo) .. "-" .. tostring(hi) end
 IL.Theme = {title={1,1,1},text={1,1,1},dim={1,1,1},bg={.1,.1,.1,1},accent={1,1,1}}
 IL.TipOK = function() return false end
 IL.DB = { faction = "Horde", navFollow = true, routeMode = "optimal" }
-function LibStub()
+local hbd = {}
+function LibStub(name)
+    if name == "HereBeDragons-2.0" then return hbd end
     return {AddMinimapIconMap=function() return true end, RemoveMinimapIcon=function() end}
 end
 function UnitExists() return false end
@@ -630,6 +632,8 @@ print("mining route selection, preview, saved starting line and two-stop navigat
 local function checkHordeMiningRoute()
     local db = IL.DB
     local originalFaction, originalRace = UnitFactionGroup, UnitRace
+    local originalMap = C_Map.GetBestMapForUnit
+    local originalTravel, originalEfficiency = IL.Travel, IL.Efficiency
     local hordeLine, originalLine = "部落采矿打怪线", "采矿打怪线"
     level = 12
     IL.UI.Show()
@@ -659,10 +663,28 @@ local function checkHordeMiningRoute()
     end
     assert(Nav.SetFollow(true) and Nav.FollowActive(seg, "Horde") and Nav.IsAutoRunning())
     assertFocus(first)
-    assert(Nav.AdvanceAuto())
+    local playerX, playerY = first.x + 2, first.y
+    function hbd:GetWorldCoordinatesFromZone(x, y) return x * 1000, y * 1000, 1 end
+    function hbd:GetPlayerWorldPosition() return playerX * 10, playerY * 10, 1 end
+    function hbd:GetWorldVector(_, x, y, targetX, targetY)
+        return 0, math.sqrt((x - targetX)^2 + (y - targetY)^2)
+    end
+    autoTick()
+    assertFocus(first) -- Still 20 simulated yards from the first cave.
+    playerX = first.x
+    autoTick()
     assertFocus(second)
-    assert(Nav.AdvanceAuto())
+    loadModule("Efficiency")
+    IL.Efficiency.Refresh(level, "route")
+    level = 13
+    IL.Efficiency.OnLevelUp(level)
+    assertFocus(second) -- Leveling within this band must not restart the cave loop.
+    playerX, playerY = second.x, second.y
+    autoTick()
     assertFocus(first)
+    hbd.GetWorldCoordinatesFromZone = nil
+    hbd.GetPlayerWorldPosition = nil
+    hbd.GetWorldVector = nil
     local function chooseAlternate()
         findButton("野猪人营地", openRouteChoices(IL_StyleSelect)):Click()
         assert(Nav.HasHold(seg) and not Nav.IsAutoRunning(), "selecting the alternative did not start manual navigation")
@@ -681,6 +703,17 @@ local function checkHordeMiningRoute()
     assert(Core.GetSegMobs(seg)[1].mapID == 1411 and Core.MobPickKey(seg) == Core.GetSegKey(seg))
     chooseAlternate()
 
+    -- At 22 the level gap allows the southern cave but excludes the main spiders.
+    local oldUseGap, oldGap = db.useLevelGap, db.levelGap
+    level, db.useLevelGap, db.levelGap = 22, true, 4
+    local stone = assert(IL.UI.ApplyCurrentRoute(true))
+    findButton("南侧矿洞", openRouteChoices(IL_StyleSelect)):Click()
+    assert(Nav.HasHold(stone) and nativeWaypoint and Nav.GetFocus().npcID == 11918)
+    findButton("跟随主线", openRouteChoices(IL_StyleSelect)):Click()
+    assert(not Nav.HasHold(stone) and not Nav.IsAutoRunning() and not Nav.GetGuidance()
+        and not nativeWaypoint and not Nav.GetFocus(), "filtered main route retained the southern cave")
+    db.useLevelGap, db.levelGap = oldUseGap, oldGap
+
     level = 35
     IL.UI.ApplyCurrentRoute(true)
     local arathi = assert(IL.UI.CurrentSeg())
@@ -689,23 +722,76 @@ local function checkHordeMiningRoute()
         local focus = assert(Nav.GetFocus())
         assert(focus.mapID == map and focus.npcID == id, "wrong mining target after selecting " .. label)
     end
-    chooseMine("食人魔北洞", 1416, 2245)
+    chooseMine("奥特兰克北洞", 1416, 2245)
     local picked = assert(Core.GetSegMobs(arathi)[2])
     assert(Core.SetMobPick(arathi, picked.name, picked.mapID, picked.npcID))
     assert(Nav.GetFocus().npcID == picked.npcID and db.mobPickID["MiningHordeAlt2:7"] == picked.npcID)
-    chooseMine("食人魔东洞", 1416, 2252)
+    chooseMine("奥特兰克东洞", 1416, 2252)
     chooseMine("跟随主线", 1417, 2556)
-    chooseMine("食人魔北洞", 1416, picked.npcID)
+    chooseMine("奥特兰克北洞", 1416, picked.npcID)
     assert(Nav.GoToCamp(arathi, {mapID=picked.mapID, x=picked.x, y=picked.y, name=picked.name,
         npcID=picked.npcID, mobHi=picked.hi, seg=arathi}))
     assert(Core.ActiveMine(arathi) == arathi.steps[2] and Core.GetSegMobs(arathi)[1].mapID == 1416,
         "clicking a map pin lost the selected mining area")
 
+    level = 38
+    local playerMap = 1416
+    C_Map.GetBestMapForUnit = function() return playerMap end
+    loadModule("Travel")
+    assert(IL.Travel.Plan(1416, 1418, 39, "Horde"), "missing Alterac to Badlands transfer")
+    assert(nativeWaypoint and nativeWaypoint.uiMapID == 1416)
     level = 39
+    IL.Efficiency.OnLevelUp(level)
     local shared = assert(IL.UI.CurrentSeg())
-    assert(Core.GetSegKey(shared) == "MiningHorde:8" and Nav.FollowActive(shared, "Horde"),
+    assert(Core.GetSegKey(shared) == "MiningHorde:8" and Nav.IsAutoRunning() and not Nav.HasHold(shared),
         "leveling out of the alternative failed to resume the Horde route")
+    local _, transfer = Nav.GetGuidance()
+    assert(transfer and Nav.GetFocus().mapID == 1418, "the level 39 transfer did not target the Badlands")
+    assert(not nativeWaypoint, "the old Alterac waypoint persisted during the Badlands transfer")
+
+    local personalWaypoint = UiMapPoint.CreateFromCoordinates(1416, .5, .4)
+    nativeWaypoint = personalWaypoint
+    assert(Nav.StartAuto(shared, "Horde", true) and nativeWaypoint == personalWaypoint,
+        "inter-zone navigation removed the player's waypoint")
+    playerMap = 1418
+    autoTick()
+    assert(nativeWaypoint == personalWaypoint, "arrival in the Badlands overwrote the player's waypoint")
+    nativeWaypoint = nil
+    autoTick()
     assertFocus(assert(Nav.GetPoint(shared, 1, "Horde")))
+
+    -- A working addon arrow must not mask a deferred native waypoint.
+    function hbd:GetWorldCoordinatesFromZone(x, y) return x * 1000, y * 1000, 0 end
+    nativeWaypoint = personalWaypoint
+    assert(Nav.StartAuto(shared, "Horde", true) and Nav.GetGuidance() and nativeWaypoint == personalWaypoint)
+    nativeWaypoint = nil
+    autoTick()
+    assert(nativeWaypoint and nativeWaypoint.uiMapID == 1418, "native waypoint did not resume alongside the arrow")
+    hbd.GetWorldCoordinatesFromZone = nil
+
+    -- A manual detour must expire without turning automatic follow back on.
+    Nav.SetFollow(false)
+    assert(not nativeWaypoint, "stopping follow left a supertracked addon waypoint")
+    level, playerMap = 38, 1416
+    IL.UI.ApplyCurrentRoute(true)
+    chooseMine("奥特兰克东洞", 1416, 2252)
+    level = 39
+    IL.Efficiency.OnLevelUp(level)
+    assert(not db.navFollow and not Nav.IsAutoRunning() and not Nav.HasHold(arathi)
+        and not Nav.GetGuidance() and not nativeWaypoint and Nav.GetFocus().mapID == 1418,
+        "a manual mining stop survived the level change with follow disabled")
+
+    -- The old automatic target is still safe at 39, but the new route is not.
+    level, playerMap, db.useLevelGap, db.levelGap = 38, 1417, true, 3
+    Nav.SetFollow(true)
+    IL.UI.ApplyCurrentRoute(true)
+    assertFocus(assert(Nav.GetPoint(arathi, 1, "Horde")))
+    level = 39
+    IL.Efficiency.OnLevelUp(level)
+    assert(db.navFollow and not Nav.IsAutoRunning() and not nativeWaypoint and not Nav.GetFocus(),
+        "Arathi remained marked when the Badlands failed the level gap")
+    db.useLevelGap, db.levelGap = oldUseGap, oldGap
+    C_Map.GetBestMapForUnit, IL.Travel, IL.Efficiency = originalMap, originalTravel, originalEfficiency
     Nav.SetFollow(false)
     findButton(originalLine, openRouteChoices(IL_LineSelect)):Click()
     local legacy = assert(IL.UI.CurrentSeg())
@@ -814,6 +900,45 @@ function WorldMapFrame:SetMapID(id) map=id end
 function WorldMapFrame:GetCanvas() return canvas end
 loadModule("WorldMap")
 local WM=IL.WorldMap
+
+do
+    local oldBestMap, oldMapInfo = C_Map.GetBestMapForUnit, C_Map.GetMapInfo
+    local oldZoneText, oldInInstance = GetZoneText, IsInInstance
+    local playerMap, playerZone, instance = 1411, "杜隆塔尔", false
+    C_Map.GetBestMapForUnit = function() return playerMap end
+    C_Map.GetMapInfo = function(id)
+        return {mapID=id, mapType=instance and 4 or 3, name=id == playerMap and playerZone}
+    end
+    GetZoneText = function() return playerZone end
+    IsInInstance = function() return instance, instance and "party" or "none" end
+    level = 12
+    assert(Core.SetSpecialLine("MiningHorde"))
+    local mining = assert(IL.UI.CurrentSeg())
+
+    WorldMapFrame:Show()
+    assert(Nav.GoToStep(mining, 3))
+    assert(map == 1413, "outdoor mapType=Zone prevented the open map from following the Barrens alternative")
+    local panel = CreateFrame("Frame")
+    WM.OpenFocus(panel)
+    assert(not panel:IsShown() and WorldMapFrame:IsShown())
+    WorldMapFrame:Hide()
+    assert(panel:IsShown() and Nav.GetFocus().mapID == 1413, "closing the mining map lost the selected alternative")
+
+    map, playerMap, playerZone = 1454, 1454, "奥格瑞玛"
+    WorldMapFrame:Show()
+    assert(Nav.GoToStep(mining, 3))
+    assert(map == 1454 and WM.PlayerArea() == "city", "route autofocus overrode the capital map")
+    instance, map, playerMap, playerZone = true, 240, 240, "哀嚎洞穴"
+    Nav.SetFocusStep(mining, 3, "Horde")
+    assert(map == 240 and WM.PlayerArea() == "instance", "route autofocus overrode the dungeon map")
+
+    C_Map.GetBestMapForUnit, C_Map.GetMapInfo = oldBestMap, oldMapInfo
+    GetZoneText, IsInInstance = oldZoneText, oldInInstance
+    Core.UseOptimalRoute()
+    Nav.ClearFocus()
+    Nav.ClearMarks()
+    map, level = 1411, 10
+end
 
 do
     local originalAfter = C_Timer.After

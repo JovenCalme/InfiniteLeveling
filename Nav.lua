@@ -508,12 +508,12 @@ function Nav.GoTo(opts)
     PointArrow(wx, wy, opts.name or "打怪点",
         { mapID = uiMapID, x = opts.x, y = opts.y })
     activePoint = point
-    NativeGo(point, opts.keepWaypoint)
+    local _, reason = NativeGo(point, opts.keepWaypoint)
     Nav.SetFocus(uiMapID, opts.x, opts.y, opts.name or "打怪点", opts.seg, opts.mobHi, opts.mobRoute, opts.npcID)
     if not opts.silent then
         Notify("导航：" .. (opts.name or "打怪点"))
     end
-    return true
+    return true, reason
 end
 
 -- ============================================================
@@ -908,17 +908,21 @@ local function ApplyAutoStep(announce)
     local flight = travel and travel.FlightHint()
     local transfer = not flight and travel and travel.Plan(origin, mapID, level, auto.faction)
     auto.fromMap, auto.transfer, auto.flight = origin, transfer, flight
-    if flight then
-        ShowTransferLabel(flight)
-    elseif transfer then
-        ShowTravelStep(transfer)
+    if flight or transfer then
+        -- 转场期间只显示赶路指引，旧矿区的插件路点不能留在地图上。
+        activePoint = nil
+        ClearAddonWaypoint()
+        if flight then ShowTransferLabel(flight) else ShowTravelStep(transfer) end
     else
         local ok, reason = Nav.GoTo({ name = label, mapID = mapID, x = p.x, y = p.y,
             silent = not announce, seg = auto.seg, mobHi = p.lvHi, npcID = p.npcID,
             keepWaypoint = true })
-        if not ok then
-            if reason ~= "playerWaypoint" then return FailAutoStep() end
+        if reason == "playerWaypoint" then
+            -- 自绘箭头可继续使用，玩家清掉自己的路点后再补上原生标记。
             auto.waitForWaypoint = true
+            if not ok then activePoint = nil; Nav.HideArrow() end
+        elseif not ok then
+            return FailAutoStep()
         end
     end
     Nav.MarkTarget({ name = label, mapID = mapID, x = p.x, y = p.y, seg = auto.seg,
@@ -968,10 +972,7 @@ function Nav.StartAuto(seg, faction, silent, resumeIndex)
         if not auto or AutoBlocked() then return end
         local flight = IL.Travel and IL.Travel.FlightHint()
         if flight then
-            if not auto.flight then
-                auto.flight = flight
-                ShowTransferLabel(flight)
-            end
+            if not auto.flight then ApplyAutoStep(false) end
             return
         end
         local currentMap = IL.Travel and IL.Travel.PlayerMap()
@@ -1100,8 +1101,19 @@ function Nav.Init()
     end)
 end
 
+-- 下一段可能被等级差过滤，不能依赖新目标覆盖旧矿区的箭头和路点。
+function Nav.LeaveMiningSegment(seg)
+    if not seg or not seg.mining then return end
+    local held = manualHold == seg
+    if held then manualHold, manualStep = nil, nil end
+    if held or (auto and auto.seg == seg) or (activePoint and activePoint.seg == seg) then Nav.StopAuto() end
+    if nativeWaypoint and nativeWaypoint.point.seg == seg then ClearAddonWaypoint() end
+    if Nav.focusPoint and Nav.focusPoint.seg == seg then Nav.ClearFocus() end
+end
+
 -- 换路线/换段时清掉"手动选步"的占位(不改 navFollow 开关)
 function Nav.ClearHold()
+    Nav.LeaveMiningSegment(manualHold)
     manualHold, manualStep = nil, nil
 end
 
@@ -1111,9 +1123,10 @@ function Nav.SetFollow(on)
     if on and IL.Efficiency then IL.Efficiency.Refresh(IL.PlayerLevel(), "route") end
     IL.DB.navFollow = on and true or false
     if IL.DB.navFollow then
-        manualHold, manualStep = nil, nil   -- 主动打开跟随:清掉"手动点步骤"的占位
+        Nav.ClearHold()
     else
         Nav.StopAuto()
+        ClearAddonWaypoint()
     end
     return IL.DB.navFollow
 end
@@ -1148,7 +1161,7 @@ function Nav.GetGuidance()
     if auto then
         if auto.flight then return nil, auto.flight end
         if auto.transfer then return nil, IL.Travel.StepLabel(auto.transfer) end
-        if auto.waitForWaypoint then return nil, nil, "保留了你的地图标记，清除后将自动继续。" end
+        if auto.waitForWaypoint and not activePoint then return nil, nil, "保留了你的地图标记，清除后将自动继续。" end
         if auto.refreshPending then return nil, nil, "暂缓更新，脱战或升级完成后继续。" end
     end
     return activePoint

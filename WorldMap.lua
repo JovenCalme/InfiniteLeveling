@@ -61,7 +61,8 @@ end
 --   问题:以前只要打开 M 就强制切到刷怪地图,人在主城想看拍卖行/银行位置时
 --         也会被拽到贫瘠之地,很烦.现在城里/副本里按 M 一律保留本地图.
 -- ============================================================
--- 中文主城/城镇名单(GetMapInfo 的 mapType 在部分客户端不返回 city,用它兜底)
+-- 无限服主城和野外都使用 Zone 类型，先按主城地图 ID 判断，再匹配城镇名称。
+local CAPITAL_MAPS = IL.Data and IL.Data.Load("Travel-Capitals") or {}
 local CITY_ZONES = {
     ["暴风城"] = true, ["铁炉堡"] = true, ["达纳苏斯"] = true, ["埃索达"] = true,
     ["奥格瑞玛"] = true, ["雷霆崖"] = true, ["幽暗城"] = true, ["银月城"] = true,
@@ -95,11 +96,12 @@ function WM.PlayerArea()
     if inInstance then return "instance", instType end
 
     local id = PlayerMapID()
+    if id and CAPITAL_MAPS[id] then return "city" end
     if id and C_Map and C_Map.GetMapInfo then
         local ok, info = pcall(C_Map.GetMapInfo, id)
         if ok and type(info) == "table" then
             local t = info.mapType
-            if t == "city" or t == "cradle" or t == 3 or t == 4 then return "city" end
+            if t == "city" or t == "cradle" or CITY_ZONES[info.name] then return "city" end
         end
     end
 

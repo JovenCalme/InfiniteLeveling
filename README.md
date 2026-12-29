@@ -25,11 +25,18 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 查看 [路线设置说明][v416] 和 [专业与采集说明][v417]。
 
-### [v4.52.18 更新说明][v418]
+### [v4.52.19 更新说明][v419]
+
+- **部落采矿打怪线**　10–14 级在杜隆塔尔双洞轮换时，途中升级会继续前往当前矿洞。手选的备选矿区会保留到换段，也可以在「矿区」中点「跟随主线」提前返回。
+- **39 级转场**　开启自动跟随后，从阿拉希高地或奥特兰克双洞升到 39 级，会先显示赶路指引，抵达荒芜之地后再标出西南矿洞（11, 79）。关闭跟随时只更新路线预览。
+- **地图与路点**　野外切换矿区时，已打开的地图会跟随目标。主城和副本保留当前地图。自动导航会保留你的个人路点，清除后自动补回路线标记。
+- **旧标记清理**　停止导航、乘坐航线或新目标不符合等级差时，旧的插件路点会清除。奥特兰克两个备选矿洞改按北洞、东洞标注，坐标不变。
+
+### [部落采矿打怪线指南][v418]
 
 - **部落采矿打怪线**　部落角色输入 `/il`，在「路线 → 线路」选择「部落采矿打怪线」。全程 11 段，出生地按种族匹配。原「采矿打怪线」和已有选择保持不变。
 - **按等级换段**　10 级起在杜隆塔尔双洞轮换，15 级去贫瘠之地巨石矿洞，19 级去石爪山脉蜘蛛区，24 级去灰谷碎木岗哨周边，29 级去千针石林半人马矿洞，35 级去阿拉希高地巨魔洞。39 级起与原采矿线汇合，56 级转海加尔山。
-- **备选矿区**　10–14 级可改去十字路口东北的野猪人营地，19–23 级可选南侧矿洞，35–38 级可选奥特兰克的两座食人魔洞。在「矿区」下拉菜单里选点，点「跟随主线」返回。自动导航会跳过这些备选点。
+- **备选矿区**　10–14 级可改去十字路口东北的野猪人营地，19–23 级可选南侧矿洞，35–38 级可选奥特兰克北洞或东洞。在「矿区」下拉菜单里选点，点「跟随主线」返回。自动导航会跳过这些备选点。
 - **矿区导航**　切换矿区后，箭头、地图和怪物列表同步更新。各矿区分别保存锁定的怪物。路标指向刷怪区或任务区，矿脉需沿途寻找。
 
 ### 安装与更新
@@ -53,11 +60,18 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 
 See the [route settings guide][v416] and the [professions and gathering guide][v417].
 
-### [What's new in v4.52.18][v418]
+### [What's new in v4.52.19][v419]
+
+- **Horde Mining and Grinding** — At levels 10–14, leveling up between the two Durotar caves keeps your current destination. An optional mining area stays selected until the next stage. Choose **矿区 → 跟随主线** to return sooner.
+- **Level 39** — With automatic guidance on, you get travel directions from Arathi Highlands or either Alterac cave. Once you reach the Badlands, the southwest cave is marked at (11, 79). With guidance off, only the route preview changes.
+- **Maps and waypoints** — Switching mining areas updates the open map outdoors. In cities and instances the map stays put. Automatic guidance respects your personal waypoint and restores the route marker when you clear it.
+- **Old markers** — Stopping navigation, taking a flight or filtering out the next target by level gap clears the old addon waypoint. The two optional Alterac caves now use north and east labels. Their coordinates are unchanged.
+
+### [Horde Mining and Grinding guide][v418]
 
 - **Horde Mining and Grinding** — On a Horde character, type `/il` and choose **路线 → 线路 → 部落采矿打怪线**. The 11 stages start in your race’s home zone. The original mining route and your saved route choice are unchanged.
 - **Level milestones** — Alternate between the two Durotar caves at 10. Move to Boulder Lode Mine in the Barrens at 15, the Stonetalon spiders at 19, the area around Splintertree Post in Ashenvale at 24, the centaur cave in Thousand Needles at 29, and the troll cave in Arathi Highlands at 35. Both routes meet in the Badlands at 39 and reach Mount Hyjal at 56.
-- **Optional stops** — Use **矿区** to visit the quilboar camp northeast of the Crossroads at 10–14, the southern Stonetalon cave at 19–23, or either ogre cave in Alterac Mountains at 35–38. Select **跟随主线** to resume the main route. Automatic navigation skips optional stops.
+- **Optional stops** — Use **矿区** to visit the quilboar camp northeast of the Crossroads at 10–14, the southern Stonetalon cave at 19–23, or the north or east cave in Alterac Mountains at 35–38. Select **跟随主线** to resume the main route. Automatic navigation skips optional stops.
 - **Navigation** — The arrow, map and mob list follow the selected area. Each mining stop remembers its own pinned mob. Waypoints lead to grinding or quest areas. Look for ore as you travel.
 
 ### Install or update
@@ -125,3 +139,4 @@ Release-EN: The XP bar now shows how much XP remains until the next level.
 [v416]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.16
 [v417]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.17
 [v418]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.18
+[v419]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.19

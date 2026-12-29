@@ -324,14 +324,26 @@ function E.Refresh(level,reason)
     end
     local changed = deferred or seg~=lastSeg or lastLevel~=level or (target and target.npcID)~=(active and active.npcID)
         or (target and (target.x~=active.x or target.y~=active.y))
+    local nav = IL.Nav
+    if lastSeg ~= seg and lastSeg and lastSeg.mining and nav and nav.LeaveMiningSegment then
+        local preview = not db.navFollow and seg and nav.HasHold(lastSeg)
+        nav.LeaveMiningSegment(lastSeg)
+        if preview then nav.SetFocusStep(seg,1,db.faction) end
+    end
     active,lastSeg,lastLevel = target,seg,level
     if changed or reorder then C.ClearMobCache() end
     if changed and S then S.ResetWatch() end
     if reason=="route" or not seg then return end
-    local nav = IL.Nav
     if changed and db.navFollow and nav and nav.OnMobPick and nav.FollowActive and not (nav.HasHold and nav.HasHold(seg)) then
-        if not nav.OnMobPick(seg) then nav.FollowActive(seg,db.faction) end
-        if nav.SetFocusStep then nav.SetFocusStep(seg,1,db.faction) end
+        if seg.mining then
+            -- 同段升级沿用当前矿洞，只有换段时才从头导航。
+            if not nav.FollowActive(seg,db.faction) and nav.SetFocusStep then
+                nav.SetFocusStep(seg,1,db.faction)
+            end
+        else
+            if not nav.OnMobPick(seg) then nav.FollowActive(seg,db.faction) end
+            if nav.SetFocusStep then nav.SetFocusStep(seg,1,db.faction) end
+        end
     end
     if changed or reorder then
         if changed and IL.WorldMap and IL.WorldMap.OnMobPick then IL.WorldMap.OnMobPick() end

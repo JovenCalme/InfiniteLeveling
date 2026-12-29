@@ -2,7 +2,7 @@
 -- 路线段使用常驻缓存，保持 GetSegKey 等按对象引用查找的逻辑。
 local addonName, IL = ...
 
-IL.Version = "4.52.18"
+IL.Version = "4.52.19"
 
 IL.Routes = IL.Data.Tables("Routes")
 
