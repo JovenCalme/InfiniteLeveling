@@ -237,7 +237,7 @@ end
 function wipe(t) for k in pairs(t) do t[k] = nil end end
 local choices, dynamic = 0, 0
 for _, line in ipairs(merged.RouteLines) do
-    if not line.hardcore and not line.gold and line.faction ~= "All" then
+    if not line.hardcore and not mergedCore.IsSpecialLine(line.key) and line.faction ~= "All" then
         merged.DB = { faction = line.faction, startLine = line.key, routeMode = "optimal" }
         for lv = 1, 60 do
             level = lv
@@ -293,3 +293,43 @@ for _, player in ipairs({ { "Horde", "Orc", 1411 }, { "Alliance", "Human", 1429 
     end
 end
 print("OK: humanoid fallback, strict monster level gap, 120 mining level choices and Hyjal map ID")
+
+-- 连续换线和换角色，覆盖首段缓存、等级衔接和两条线的独立存档键。
+local boundaries = {1, 10, 15, 19, 24, 29, 35, 39, 44, 49, 56}
+local maps = {1411, 1411, 1413, 1442, 1440, 1441, 1417, 1418, 1444, 1428, 2482}
+for _, player in ipairs({{"Orc",1411}, {"Troll",1411}, {"Tauren",1412}, {"Scourge",1420}}) do
+    local race, home = unpack(player)
+    UnitRace = function() return race, race end
+    merged.DB = { faction="Horde", startLine=merged.RaceLine[race], routeMode="optimal" }
+    assert(mergedCore.SetSpecialLine("Mining"))
+    local old = mergedCore.BuildOptimalPlan("Horde")
+    assert(mergedCore.SetSpecialLine("MiningHorde"))
+    local plan, key = mergedCore.BuildOptimalPlan("Horde")
+    assert(key == "MiningHorde" and #plan == #boundaries and mergedCore.RouteModeName() == "部落采矿打怪线")
+    assert(old ~= plan and old[1].maxL == 4 and plan[1].maxL == 9)
+    for i, first in ipairs(boundaries) do
+        local seg = plan[i]
+        assert(seg.minL == first and seg.maxL == (boundaries[i+1] or 61) - 1)
+        assert(seg.mapID == (i == 1 and home or maps[i]) and seg.steps[1].mapID == seg.mapID)
+        if first >= 39 then
+            local other = old[i+2]
+            local a,b = seg.steps[1],other.steps[1]
+            assert(other ~= seg and other.minL == first and a.mapID == b.mapID and a.x == b.x and a.y == b.y)
+            assert(mergedCore.GetSegKey(other) == "Mining:" .. (i+2))
+        end
+        for lv = seg.minL, seg.maxL do
+            level = lv
+            merged.Efficiency.Refresh(lv, "route")
+            assert(mergedCore.GetActiveRoute(lv, "Horde") == seg and not merged.Efficiency.Get(seg))
+            assert(mergedCore.GetSegKey(seg) == "MiningHorde:" .. i)
+        end
+    end
+    assert(mergedCore.UseOptimalRoute() == merged.RaceLine[race])
+end
+UnitRace = function() return "Human","Human" end
+UnitFactionGroup = function() return "Alliance" end
+merged.DB = {faction="Horde", startLine="MiningHorde", routeMode="manual", routeKey="MiningHorde:2", forceMap=1411}
+mergedCore.SyncIdentity()
+assert(merged.DB.startLine == "AllianceElwynn" and not merged.DB.routeKey and not merged.DB.forceMap)
+assert(not mergedCore.SetSpecialLine("MiningHorde") and mergedCore.SetSpecialLine("Mining"))
+print("OK: 240 Horde mining choices, four starting races, independent route keys and faction change")

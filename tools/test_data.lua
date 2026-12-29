@@ -136,7 +136,18 @@ local function check(toc)
             if line.hardcore then assert(seg.hardcore == true and seg.mobHi <= seg.minL - 4) end
             if line.gold then assert(seg.humanoid == true) end
             for l = seg.minL, seg.maxL do levels[l] = true end
-            for _, step in ipairs(seg.steps) do
+            if seg.autoSteps then assert(seg.autoSteps >= 1 and seg.autoSteps < #seg.steps) end
+            for i, step in ipairs(seg.steps) do
+                if line.mining then
+                    assert(seg.mining and (step.alternate ~= nil) == (i > (seg.autoSteps or #seg.steps)))
+                    assert(step.alternate and step.mapName or step.mapID == seg.mapID)
+                    if step.npcID then
+                        local r, map = data.NPC(step.npcID, step.mapID)
+                        assert(map == step.mapID and r[1] == step.lvLo and r[2] == step.lvHi)
+                    else
+                        assert(step.mapID == 2482)
+                    end
+                end
                 assert(z.LEVELS[step.mapID] and pos(step.x, step.y) and #step.name > 0)
                 if line.hardcore then
                     local r, m = data.NPC(step.npcID, step.mapID)
@@ -150,7 +161,7 @@ local function check(toc)
         local first = line.hardcore and 6 or line.key == "Shared" and 31 or 1
         for l = first, line.key == "HordeTirisfal" and 30 or 60 do assert(levels[l], line.key .. l) end
     end
-    assert(#IL.RouteLines == 11 and segments == 179 and steps == 373)
+    assert(#IL.RouteLines == 12 and segments == 190 and steps == 389)
     print(("OK: %d rows, %d NPC IDs, %d spawns, %d camps, %d segments, %d steps"):format(
         rows, indices, points, camps, segments, steps))
     return IL

@@ -255,9 +255,9 @@ function E.RouteIndex(plan,index,level)
 end
 local function compareRoutes(level,db)
     preferred=nil
-    if not IL.Travel or db.routeMode~="optimal" or db.startLine=="Mining" or db.forceMap or db.dynamicMobs==false or level>=60 then return end
+    if not IL.Travel or db.routeMode~="optimal" or db.forceMap or db.dynamicMobs==false or level>=60 then return end
     local base,index,plan=C.GetOptimalRoute(level,db.faction)
-    if not base or not plan or E.Locked(base) then return end
+    if not base or base.mining or not plan or E.Locked(base) then return end
     local from=IL.Travel.PlayerMap()
     if not from then return end
     local dest=base.mapID or (base.steps[1] and base.steps[1].mapID)

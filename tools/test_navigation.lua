@@ -242,6 +242,7 @@ for _,k in ipairs({"BindWindowPosition","SetFont","ThemeText","ThemeSurface","Se
 IL.Truncate = function(label, value) label:SetText(value) end
 IL.OnPalette = function(_, paint) paint(IL.Palette()) end
 loadModule("Scanner")
+for _, name in ipairs({"GatherItems", "GatherZones", "Gathering", "Skinning", "GatherView"}) do loadModule(name) end
 loadModule("UI")
 Core.GetPlayerState = function() return {level=level, curXP=0, maxXP=100, need=100, rest=0} end
 Core.UseOptimalRoute()
@@ -256,7 +257,7 @@ local function isWithin(frame, container)
     return false
 end
 
-local function findButton(label, container)
+local function lookupButton(label, container)
     local found
     for _, f in ipairs(allFrames) do
         if f.kind == "Button" and f:GetText() == label and f:IsVisible() and isWithin(f, container) then
@@ -264,7 +265,11 @@ local function findButton(label, container)
             found = f
         end
     end
-    return assert(found, "missing button " .. label)
+    return found
+end
+
+local function findButton(label, container)
+    return assert(lookupButton(label, container), "missing button " .. label)
 end
 
 local function openLineMenu()
@@ -621,6 +626,124 @@ local function checkMiningRoute()
 end
 checkMiningRoute()
 print("mining route selection, preview, saved starting line and two-stop navigation passed")
+
+local function checkHordeMiningRoute()
+    local db = IL.DB
+    local originalFaction, originalRace = UnitFactionGroup, UnitRace
+    local hordeLine, originalLine = "部落采矿打怪线", "采矿打怪线"
+    level = 12
+    IL.UI.Show()
+    findButton("路线", IL_MainFrame):Click()
+
+    local ordinary = assert(IL.UI.CurrentSeg())
+    IL.UI.ShowRoutePicker()
+    chooseLine(hordeLine)
+    assert(db.startLine == "HordeDurotar" and IL.UI.CurrentSeg() == ordinary and not db.navFollow,
+        "previewing Horde mining changed the active route")
+    findButton("启用采矿打怪线", IL_RoutePicker):Click()
+    IL_RoutePicker:Hide()
+    local seg = assert(IL.UI.CurrentSeg())
+    assert(db.startLine == "MiningHorde" and Core.GetSegKey(seg) == "MiningHorde:2",
+        "applying Horde mining from the route library selected the wrong line")
+    assert(not db.navFollow and not Nav.IsAutoRunning(), "selecting Horde mining resumed stopped navigation")
+    local first = assert(Nav.GetPoint(seg, 1, "Horde"))
+    local second = assert(Nav.GetPoint(seg, 2, "Horde"))
+    local alternate = assert(Nav.GetPoint(seg, 3, "Horde"))
+    assert(first.mapID == 1411 and second.mapID == 1411 and (first.x ~= second.x or first.y ~= second.y)
+        and alternate.mapID == 1413, "expected two Durotar caves and the Barrens alternative")
+
+    local function assertFocus(point)
+        local focus = assert(Nav.GetFocus(), "navigation did not set a focus")
+        assert(focus.mapID == point.mapID and focus.x == point.x and focus.y == point.y
+            and nativeWaypoint and nativeWaypoint.uiMapID == point.mapID, "navigation targeted the wrong stop")
+    end
+    assert(Nav.SetFollow(true) and Nav.FollowActive(seg, "Horde") and Nav.IsAutoRunning())
+    assertFocus(first)
+    assert(Nav.AdvanceAuto())
+    assertFocus(second)
+    assert(Nav.AdvanceAuto())
+    assertFocus(first)
+    local function chooseAlternate()
+        findButton("野猪人营地", openRouteChoices(IL_StyleSelect)):Click()
+        assert(Nav.HasHold(seg) and not Nav.IsAutoRunning(), "selecting the alternative did not start manual navigation")
+        assert(not Nav.FollowActive(seg, "Horde"), "following the route overrode the selected alternative")
+        assertFocus(alternate)
+        local mobs = Core.GetSegMobs(seg)
+        assert(mobs[1].mapID == 1413 and mobs[1].npcID == alternate.npcID and Core.GetMobName(seg) == mobs[1].name,
+            "the mob list still points at the main route after choosing the Barrens")
+        local lo, hi = Core.SegMobRange(seg)
+        assert(lo == alternate.lvLo and hi == alternate.lvHi and Core.MobPickKey(seg) ~= Core.GetSegKey(seg))
+    end
+    chooseAlternate()
+    findButton("跟随主线", openRouteChoices(IL_StyleSelect)):Click()
+    assert(Nav.IsAutoRunning() and not Nav.HasHold(seg), "returning to the main route did not restore automatic navigation")
+    assertFocus(first)
+    assert(Core.GetSegMobs(seg)[1].mapID == 1411 and Core.MobPickKey(seg) == Core.GetSegKey(seg))
+    chooseAlternate()
+
+    level = 35
+    IL.UI.ApplyCurrentRoute(true)
+    local arathi = assert(IL.UI.CurrentSeg())
+    local function chooseMine(label, map, id)
+        findButton(label, openRouteChoices(IL_StyleSelect)):Click()
+        local focus = assert(Nav.GetFocus())
+        assert(focus.mapID == map and focus.npcID == id, "wrong mining target after selecting " .. label)
+    end
+    chooseMine("食人魔北洞", 1416, 2245)
+    local picked = assert(Core.GetSegMobs(arathi)[2])
+    assert(Core.SetMobPick(arathi, picked.name, picked.mapID, picked.npcID))
+    assert(Nav.GetFocus().npcID == picked.npcID and db.mobPickID["MiningHordeAlt2:7"] == picked.npcID)
+    chooseMine("食人魔东洞", 1416, 2252)
+    chooseMine("跟随主线", 1417, 2556)
+    chooseMine("食人魔北洞", 1416, picked.npcID)
+    assert(Nav.GoToCamp(arathi, {mapID=picked.mapID, x=picked.x, y=picked.y, name=picked.name,
+        npcID=picked.npcID, mobHi=picked.hi, seg=arathi}))
+    assert(Core.ActiveMine(arathi) == arathi.steps[2] and Core.GetSegMobs(arathi)[1].mapID == 1416,
+        "clicking a map pin lost the selected mining area")
+
+    level = 39
+    local shared = assert(IL.UI.CurrentSeg())
+    assert(Core.GetSegKey(shared) == "MiningHorde:8" and Nav.FollowActive(shared, "Horde"),
+        "leveling out of the alternative failed to resume the Horde route")
+    assertFocus(assert(Nav.GetPoint(shared, 1, "Horde")))
+    Nav.SetFollow(false)
+    findButton(originalLine, openRouteChoices(IL_LineSelect)):Click()
+    local legacy = assert(IL.UI.CurrentSeg())
+    local legacyPoint, sharedPoint = Nav.GetPoint(legacy, 1, "Horde"), Nav.GetPoint(shared, 1, "Horde")
+    assert(db.startLine == "Mining" and shared ~= legacy and legacyPoint and sharedPoint
+        and legacyPoint.mapID == 1418 and sharedPoint.mapID == legacyPoint.mapID
+        and sharedPoint.x == legacyPoint.x and sharedPoint.y == legacyPoint.y,
+        "the two mining lines did not converge at the same Badlands stop")
+    findButton(hordeLine, openRouteChoices(IL_LineSelect)):Click()
+    assert(IL.UI.CurrentSeg() == shared and not db.navFollow and not Nav.IsAutoRunning(),
+        "switching back to Horde mining lost the segment or resumed navigation")
+    IL.UI.SetRouteAuto()
+    assert(db.startLine == "HordeDurotar", "switching between mining lines lost the previous starter line")
+
+    UnitFactionGroup = function() return "Alliance" end
+    UnitRace = function() return "Human", "Human" end
+    db.faction, db.startLine = "Alliance", "AllianceElwynn"
+    IL.UI.SetRouteAuto()
+    local menu = openRouteChoices(IL_LineSelect)
+    assert(lookupButton(originalLine, menu) and not lookupButton(hordeLine, menu),
+        "the Alliance line selector exposed the Horde mining route")
+    menu:Hide()
+    IL.UI.ShowRoutePicker()
+    menu = openLineMenu()
+    assert(lookupButton(originalLine, menu) and not lookupButton(hordeLine, menu),
+        "the Alliance route library exposed the Horde mining route")
+    IL_RoutePicker:Hide()
+
+    Nav.ClearFocus()
+    Nav.ClearMarks()
+    UnitFactionGroup, UnitRace = originalFaction, originalRace
+    db.faction, db.startLine = "Horde", "HordeDurotar"
+    IL.UI.SetRouteAuto()
+    IL_MainFrame:Hide()
+    level = 10
+end
+checkHordeMiningRoute()
+print("Horde mining faction visibility, route switching and alternate navigation passed")
 
 local function checkPicker()
     local b = CreateFrame("Button")

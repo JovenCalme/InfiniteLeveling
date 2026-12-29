@@ -23,14 +23,14 @@ InfiniteLeveling 帮你选刷怪地点、比较目标，并根据最近的击杀
 
 「5天满级」是路线名称，实际用时取决于装备和刷怪节奏。
 
-在「路线 → 线路」可选择 1–60 级采矿打怪线。详见 [v4.52.16 路线设置说明][v416]。
+查看 [路线设置说明][v416] 和 [专业与采集说明][v417]。
 
-### [v4.52.17 更新说明][v417]
+### [v4.52.18 更新说明][v418]
 
-- **本地图采集**　升级追踪按已学专业显示采矿、采药和剥皮的图标与技能点。跨图导航时，矿石和草药列表仍跟随角色所在地图。
-- **技能与颜色**　原「剥皮」页更名为「专业」。输入 `/il` 后选择「专业」，即可查看材料图标和所需点数。红色表示技能不足，橙、黄、绿表示升点机会依次降低，灰色通常不再升点。
-- **采集数据**　内置 43 张地图的矿草分布，共 435 条地图与资源的对应记录，无需额外安装数据库插件。列表供选区参考，无法显示资源是否已刷新。
-- **剥皮提示**　保留可剥怪物的最高等级，并按本图怪物等级估算皮料。主城等缺少怪物记录的地图会显示通用皮料参考。路线和寻怪列表高亮显示「可剥」，不可剥显示 `-`，寻怪页未确认的记录仍显示 `?`。
+- **部落采矿打怪线**　部落角色输入 `/il`，在「路线 → 线路」选择「部落采矿打怪线」。全程 11 段，出生地按种族匹配。原「采矿打怪线」和已有选择保持不变。
+- **按等级换段**　10 级起在杜隆塔尔双洞轮换，15 级去贫瘠之地巨石矿洞，19 级去石爪山脉蜘蛛区，24 级去灰谷碎木岗哨周边，29 级去千针石林半人马矿洞，35 级去阿拉希高地巨魔洞。39 级起与原采矿线汇合，56 级转海加尔山。
+- **备选矿区**　10–14 级可改去十字路口东北的野猪人营地，19–23 级可选南侧矿洞，35–38 级可选奥特兰克的两座食人魔洞。在「矿区」下拉菜单里选点，点「跟随主线」返回。自动导航会跳过这些备选点。
+- **矿区导航**　切换矿区后，箭头、地图和怪物列表同步更新。各矿区分别保存锁定的怪物。路标指向刷怪区或任务区，矿脉需沿途寻找。
 
 ### 安装与更新
 
@@ -51,14 +51,14 @@ InfiniteLeveling helps you choose a grinding spot, compare targets, and estimate
 
 “5天满级” (Five Days to Max Level) is the name of a preset route. Actual leveling time varies with gear and pace.
 
-Select the level 1–60 Mining and Grinding route under **路线 → 线路**. See the [v4.52.16 route settings guide][v416].
+See the [route settings guide][v416] and the [professions and gathering guide][v417].
 
-### [What's new in v4.52.17][v417]
+### [What's new in v4.52.18][v418]
 
-- **Gathering on your current map** — The leveling HUD shows icons and skill points for Mining, Herbalism and Skinning when learned. While traveling, the ore and herb lists follow your character’s current map.
-- **Skills and colors** — The Skinning tab is now **专业** (Professions). Type `/il` and open it to see material icons and skill requirements. Red means your skill is too low. Orange, yellow and green indicate decreasing chances of a skill gain. Gray usually gives no skill points.
-- **Gathering data** — The addon includes 435 ore and herb entries across 43 maps. No extra database addon is required. The lists show which resources can appear in a zone. Respawns are not tracked.
-- **Skinning** — See the highest mob level you can skin and estimated leather types based on local mob levels. In cities and other areas without mob data, the tab shows a general leather guide. The route and scouting lists highlight **可剥** (skinnable) and show `-` for unskinnable mobs. Scouting keeps `?` for unknown status.
+- **Horde Mining and Grinding** — On a Horde character, type `/il` and choose **路线 → 线路 → 部落采矿打怪线**. The 11 stages start in your race’s home zone. The original mining route and your saved route choice are unchanged.
+- **Level milestones** — Alternate between the two Durotar caves at 10. Move to Boulder Lode Mine in the Barrens at 15, the Stonetalon spiders at 19, the area around Splintertree Post in Ashenvale at 24, the centaur cave in Thousand Needles at 29, and the troll cave in Arathi Highlands at 35. Both routes meet in the Badlands at 39 and reach Mount Hyjal at 56.
+- **Optional stops** — Use **矿区** to visit the quilboar camp northeast of the Crossroads at 10–14, the southern Stonetalon cave at 19–23, or either ogre cave in Alterac Mountains at 35–38. Select **跟随主线** to resume the main route. Automatic navigation skips optional stops.
+- **Navigation** — The arrow, map and mob list follow the selected area. Each mining stop remembers its own pinned mob. Waypoints lead to grinding or quest areas. Look for ore as you travel.
 
 ### Install or update
 
@@ -124,3 +124,4 @@ Release-EN: The XP bar now shows how much XP remains until the next level.
 [latest]: https://github.com/JovenCalme/InfiniteLeveling/releases/latest
 [v416]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.16
 [v417]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.17
+[v418]: https://github.com/JovenCalme/InfiniteLeveling/releases/tag/v4.52.18

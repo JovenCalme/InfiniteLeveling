@@ -1026,7 +1026,8 @@ function HUD.Refresh()
         if seg.day then
             lineTxt = lineTxt .. string.format("   第%d天", seg.day)
         end
-        local travel = db.navFollow and IL.Travel and IL.Travel.Hint and IL.Travel.Hint(seg.mapID)
+        local mine = IL.Core.ActiveMine(seg)
+        local travel = db.navFollow and IL.Travel and IL.Travel.Hint and IL.Travel.Hint(mine and mine.mapID or seg.mapID)
         Fit(texts.line, lineTxt, maxW)
 
 
@@ -1036,7 +1037,7 @@ function HUD.Refresh()
             bandTxt = (lo == hi) and string.format("  %d级", lo)
                 or string.format("  %d-%d级", lo, hi)
         end
-        Summary("state", travel or ((seg.map or "刷怪区域") .. bandTxt))
+        Summary("state", travel or ((mine and mine.mapName or seg.map or "刷怪区域") .. bandTxt))
     else
         local hardcore = IL.Core.IsHardcore(db)
         local message = "暂无推荐区域"

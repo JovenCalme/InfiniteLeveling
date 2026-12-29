@@ -142,6 +142,21 @@ assert(malformedV5.routeEditsBeforeMerge[5].customPoints[11] == spiderPoint)
 loadSave(malformedV5)
 assert(malformedV5.customPoints["HordeDurotar:14-1"] == dragonPoint)
 
+-- The original mining line, Horde line and manually selected branches must survive repeated loads.
+local savedMining = {
+    routeSegVer = 5, startLine = "MiningHorde", routeMode = "manual", routeKey = "MiningHorde:7",
+    mobPick = { ["Mining:7"]="黑石兽人", ["MiningHorde:7"]="枯木猎头者", ["MiningHordeAlt2:7"]="巨型山地狮" },
+    mobPickID = { ["MiningHorde:7"]=2556, ["MiningHordeAlt2:7"]=2407 },
+    mobPickMap = { ["MiningHorde:7"]=1417, ["MiningHordeAlt2:7"]=1416 },
+    customPoints = { ["MiningHorde:2-3"]={mapID=1413,x=57,y=23} },
+}
+loadSave(savedMining)
+loadSave(savedMining)
+assert(savedMining.startLine == "MiningHorde" and savedMining.routeKey == "MiningHorde:7")
+assert(savedMining.mobPick["Mining:7"] == "黑石兽人" and savedMining.mobPick["MiningHorde:7"] == "枯木猎头者")
+assert(savedMining.mobPickID["MiningHordeAlt2:7"] == 2407 and savedMining.mobPickMap["MiningHordeAlt2:7"] == 1416)
+assert(savedMining.customPoints["MiningHorde:2-3"].mapID == 1413 and not savedMining.routeEditsBeforeMerge)
+
 for _, version in ipairs({5, 6}) do
     local key = "HardcoreAlliance:2"
     local alreadyCurrent = loadSave({

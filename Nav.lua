@@ -578,7 +578,7 @@ function Nav.GoToStep(seg, stepIndex, noHold)
     end
     local mapName = Nav.GetStepMapName(seg, stepIndex, IL.DB and IL.DB.faction)
     local label = string.format("[%s] %d. %s", mapName or "地图",
-        stepIndex, s.name or ("怪点" .. stepIndex))
+        stepIndex, p.name or s.name or ("怪点" .. stepIndex))
     local mapID = (p and p.mapID) or s.mapID or Nav.ResolveMapID(s.mapName or seg.mapName)
     local x, y = (p and p.x) or s.x, (p and p.y) or s.y
     local ok = Nav.GoTo({ name = label, mapID = mapID, x = x, y = y, seg = seg,
@@ -656,13 +656,13 @@ function Nav.SaveHere(seg, stepIndex, faction)
     end
     saveConfirm[key] = nil
 
-    -- 第 1 步可能正被"点选的怪"占用:GetPoint 里 mobPick 优先于 customPoints,
-    -- 不取消选怪的话存了也看不到效果,用户会以为"存了没用"
-    if stepIndex == 1 and IL.DB.mobPick and IL.DB.mobPick[segKey] then
-        IL.DB.mobPick[segKey] = nil
-        if IL.DB.mobPickMap then IL.DB.mobPickMap[segKey] = nil end
-        if IL.DB.mobPickID then IL.DB.mobPickID[segKey] = nil end
-        Notify("自定义第 1 步已取消选怪")
+    -- 锁怪优先于自定义坐标，只取消当前主线首步或备选矿区的锁定。
+    local pickKey = (stepIndex == 1 or (s and s.alternate)) and IL.Core.MobPickKey(seg, stepIndex)
+    if pickKey and IL.DB.mobPick and IL.DB.mobPick[pickKey] then
+        IL.DB.mobPick[pickKey] = nil
+        if IL.DB.mobPickMap then IL.DB.mobPickMap[pickKey] = nil end
+        if IL.DB.mobPickID then IL.DB.mobPickID[pickKey] = nil end
+        Notify(string.format("自定义第 %d 步已取消选怪", stepIndex))
     end
 
     IL.DB.customPoints[key] = {
@@ -785,11 +785,11 @@ function Nav.GetPoint(seg, stepIndex, faction)
     end
 
     -- 玩家在路线页点了"本段可打怪"里的某种:第 1 步直接换成它的营地坐标
-    if stepIndex == 1 and IL.DB and IL.DB.mobPick and IL.Core and IL.Core.GetSegKey then
-        local segKey = IL.Core.GetSegKey(seg)
+    if (stepIndex == 1 or (s and s.alternate)) and IL.DB and IL.DB.mobPick then
+        local segKey = IL.Core.MobPickKey(seg, stepIndex)
         local pick = segKey and IL.DB.mobPick[segKey]
         if pick and pick ~= "" then
-            local mp = IL.Core.GetMobPoint and IL.Core.GetMobPoint(seg, pick)
+            local mp = IL.Core.GetMobPoint and IL.Core.GetMobPoint(seg, pick, stepIndex)
             if mp and mp.x and mp.y and not mp.noPos and Nav.CanGuideMob(mp.hi, seg, mp.mapID, mp.npcID) then
                 return {
                     mapID = mp.mapID,
@@ -851,9 +851,15 @@ local function AutoBlocked()
         or (IL.Efficiency and IL.Efficiency.InCombat())
 end
 
+-- 备选矿区仅供手动导航，抵达、恢复和按等级差跳点都只在主线内循环。
+local function AutoStepCount(seg)
+    return seg.autoSteps or #seg.steps
+end
+
 local function FindAutoPoint(seg, index, faction)
-    for offset = 0, #seg.steps - 1 do
-        local i = (index + offset - 1) % #seg.steps + 1
+    local n = AutoStepCount(seg)
+    for offset = 0, n - 1 do
+        local i = (index + offset - 1) % n + 1
         local p = Nav.GetPoint(seg, i, faction)
         if p and p.x and p.y then return p, i end
         if not LevelRestricted(seg) then return end
@@ -886,8 +892,7 @@ local function ApplyAutoStep(announce)
     if AutoBlocked() then auto.refreshPending = true; return true end
     auto.refreshPending = nil
     auto.waitForWaypoint = nil
-    local steps = auto.seg.steps or {}
-    local n = #steps
+    local n = AutoStepCount(auto.seg)
     if n == 0 then return FailAutoStep() end
     if auto.index > n then auto.index = 1 end
     local p, index = FindAutoPoint(auto.seg, auto.index, auto.faction)
@@ -927,6 +932,8 @@ end
 --   这里只负责把"当前步"拨回第 1 步 —— 否则玩家已经在第 3 步时箭头还指着老的.
 function Nav.OnMobPick(seg)
     if not seg or (IL.Efficiency and IL.Efficiency.InCombat()) then return false end
+    local _, alternate = IL.Core.ActiveMine(seg)
+    if alternate then return Nav.GoToStep(seg, alternate) end
     local p = Nav.GetPoint(seg, 1, IL.DB and IL.DB.faction)
     if not p or not p.x or not p.y then return false end
 
@@ -984,7 +991,7 @@ function Nav.StartAuto(seg, faction, silent, resumeIndex)
         local okV, _, dist = pcall(HBD.GetWorldVector, HBD, inst, px, py, wx, wy)
         if not okV then return end
         if type(dist) == "number" and dist < 18 then
-            local n = #(auto.seg.steps or {})
+            local n = AutoStepCount(auto.seg)
             -- 单点段(现在很多段只有作者标的 1 个圈):到了就该停,
             -- 以前回绕到 1 再 ApplyAutoStep,站在点上会每 0.5 秒刷一条自动导航提示
             if n <= 1 then return end
@@ -1016,7 +1023,7 @@ end
 
 function Nav.AdvanceAuto()
     if not auto or AutoBlocked() then return false end
-    local n = #(auto.seg.steps or {})
+    local n = AutoStepCount(auto.seg)
     if n == 0 then return false end
     auto.index = (auto.index or 1) + 1
     if auto.index > n then auto.index = 1 end
@@ -1034,8 +1041,10 @@ end
 -- 手选营地只接管当前路段。先确认导航成功，再停掉旧路线的轮询。
 function Nav.GoToCamp(seg, point)
     if IL.instancePaused or InInstance() or not Nav.GoTo(point) then return false end
+    local mine, step = IL.Core.ActiveMine(seg)
     CancelAutoTicker()
     manualHold = seg
+    if mine and point.mapID == mine.mapID then manualStep = step end
     return true
 end
 

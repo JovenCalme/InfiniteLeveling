@@ -172,6 +172,8 @@ end
 -- 取某段营地的怪物等级区间:返回 lo, hi, 样本数, 是否实测
 function Core.SegMobRange(seg)
     if type(seg) ~= "table" then return nil end
+    local mine = Core.ActiveMine(seg)
+    if mine then return mine.lvLo, mine.lvHi, 0, false end
     if IL.MobLevels and IL.MobLevels.GetCampRange then
         local lo, hi, n = IL.MobLevels.GetCampRange(seg)
         if lo and hi and n >= 3 then return lo, hi, n, true end
@@ -263,13 +265,15 @@ function Core.HardcoreSegSafe(seg, level, db)
     return not range or not range.hi or Core.MeetsLevelGap(range.hi,level,gap)
 end
 
--- 这两条线路自带完整等级段，不参加普通路线的跨图推荐。
-function Core.IsSpecialLine(key)
-    return key == "GoldHumanoid" or key == "Mining"
+-- 打钱线和采矿线自带完整等级段，不参加普通路线的跨图推荐。
+function Core.IsSpecialLine(key, faction)
+    local line = Core.GetLineDef(key)
+    return line ~= nil and (line.gold == true or line.mining == true)
+        and (not faction or line.faction == "All" or line.faction == faction)
 end
 
-local function SpecialLine(db)
-    if db.routeMode ~= "map" and Core.IsSpecialLine(db.startLine) then return db.startLine end
+local function SpecialLine(db, faction)
+    if db.routeMode ~= "map" and Core.IsSpecialLine(db.startLine, faction or db.faction) then return db.startLine end
 end
 
 function Core.RouteModeName(db)
@@ -279,9 +283,10 @@ function Core.RouteModeName(db)
     if db.routeMode == "manual" then
         local line = Core.ParseRouteKey(db.routeKey)
         if not Core.IsSpecialLine(line) then return "手动选段" end
-        return line == "Mining" and "采矿打怪线" or "人形怪打钱线"
+        return Core.GetLineDef(line).name
     end
-    if SpecialLine(db) then return db.startLine == "Mining" and "采矿打怪线" or "人形怪打钱线" end
+    local special = SpecialLine(db)
+    if special then return Core.GetLineDef(special).name end
     return Core.PlanName(db.faction)
 end
 
@@ -292,23 +297,30 @@ function Core.GetLineDef(key)
     return nil
 end
 
-local miningPlan
+local miningPlans = {}
 function Core.GetLineSegs(key)
     local route = (IL.Routes and IL.Routes[key]) or {}
-    if key ~= "Mining" or not route[1] or not UnitRace then return route end
-    if miningPlan then return miningPlan end
-    -- 录像只要求在出生地打到 5 级，复用本角色起手点，保留原路线和存档键。
+    if not route[1] or not route[1].mining or not UnitRace then return route end
+    -- 两条采矿线的出生地时长不同，切线时分别保留路段和存档键。
     local _, _, raceLine = Core.GetRaceInfo()
+    local cached = miningPlans[key]
+    if cached and cached.race == raceLine then return cached.plan end
     local first = raceLine and IL.Routes[raceLine] and IL.Routes[raceLine][1]
     if not first or not first.steps[1] then return route end
     local step = first.steps[1]
-    miningPlan = {unpack(route)}
+    local miningPlan = {unpack(route)}
     local start = {}
     for k, v in pairs(route[1]) do start[k] = v end
     start.map, start.mapName, start.mapID = first.map, first.mapName, step.mapID
-    start.mob, start.mobLo, start.mobHi = step.name:gsub("^.-%-", ""), step.lvLo, step.lvHi
-    start.steps = { step }
+    if first.maxL and start.maxL >= first.maxL then
+        start.mob, start.mobLo, start.mobHi = first.mob, first.mobLo, first.mobHi
+        start.steps = first.steps
+    else
+        start.mob, start.mobLo, start.mobHi = step.name:gsub("^.-%-", ""), step.lvLo, step.lvHi
+        start.steps = { step }
+    end
     miningPlan[1] = start
+    miningPlans[key] = {race=raceLine, plan=miningPlan}
     return miningPlan
 end
 
@@ -320,7 +332,7 @@ function Core.GetLines(faction, db)
     if Core.IsHardcore(db) then
         special = HardcoreLineKey(faction)
     else
-        special = SpecialLine(db)
+        special = SpecialLine(db, faction)
     end
     local out = {}
     for _, l in ipairs(IL.RouteLines or {}) do
@@ -468,6 +480,11 @@ function Core.SyncIdentity(force)
         end
     end
 
+    -- 转阵营后，旧的部落采矿固定段也要解除，避免手动选段覆盖已纠正的起手线。
+    local pinned = Core.GetLineDef(Core.ParseRouteKey(IL.DB.routeKey))
+    if pinned and pinned.mining and pinned.faction ~= "All" and pinned.faction ~= group then
+        IL.DB.routeKey, IL.DB.forceMap, IL.DB.routeMode = nil, nil, "optimal"
+    end
     local raceName, _, _, lineName = Core.GetRaceInfo()
     return group, raceName, lineName
 end
@@ -691,7 +708,7 @@ end
 function Core.SegRisk(seg, faction)
     local ZD = IL.ZoneData
     if not (seg and ZD and ZD.RiskOf) then return "contested" end
-    local step = type(seg.steps) == "table" and seg.steps[1] or nil
+    local step = Core.ActiveMine(seg) or (type(seg.steps) == "table" and seg.steps[1])
     local mid = step and step.mapID
     if not mid and step and step.mapName and IL.Nav and IL.Nav.ResolveMapID then
         mid = IL.Nav.ResolveMapID(step.mapName)
@@ -737,8 +754,8 @@ function Core.UseOptimalRoute()
 end
 
 function Core.SetSpecialLine(key)
-    if not Core.IsSpecialLine(key) or #Core.GetLineSegs(key) == 0 then return false end
     IL.DB = IL.DB or {}
+    if not Core.IsSpecialLine(key, IL.DB.faction) or #Core.GetLineSegs(key) == 0 then return false end
     if not Core.IsSpecialLine(IL.DB.startLine) then
         RestoreOrdinaryLine(IL.DB)
         IL.DB.ordinaryStartLine = IL.DB.startLine
@@ -864,8 +881,28 @@ function Core.SetMobScope(scope)
     return IL.DB.mobScope
 end
 
+-- 备选只在手动导航期间生效。路段仍按原线路升级，怪物列表和地图跟随当前矿区。
+function Core.ActiveMine(seg)
+    if seg and seg.autoSteps and IL.Nav and IL.Nav.HasHold(seg) then
+        local i = IL.Nav.GetAutoStep()
+        if i > seg.autoSteps then return seg.steps[i], i end
+    end
+end
+
+-- 沿用「线路:段号」格式，单独保存备选矿区的锁怪，避免覆盖主线和其他矿洞。
+function Core.MobPickKey(seg, stepIndex)
+    local key, index, line = Core.GetSegKey(seg)
+    if key and seg.autoSteps then
+        local i = stepIndex or select(2, Core.ActiveMine(seg))
+        if i and i > seg.autoSteps then key = Core.MakeRouteKey(line .. "Alt" .. i, index) end
+    end
+    return key, index, line
+end
+
 local function SegMapID(seg)
     if not seg then return nil end
+    local mine = Core.ActiveMine(seg)
+    if mine then return mine.mapID end
     if seg.mapID then return seg.mapID end
     if type(seg.steps) == "table" and seg.steps[1] and seg.steps[1].mapID then
         return seg.steps[1].mapID
@@ -965,7 +1002,7 @@ function Core.GetSegMobs(seg, scope)
         end
     end
 
-    local segKey, _, lineKey = Core.GetSegKey(seg)
+    local segKey, _, lineKey = Core.MobPickKey(seg)
     local gold = lineKey == "GoldHumanoid"
     local key = (segKey or tostring(seg))
         .. "|" .. tostring(scope) .. "|L" .. tostring(plv)
@@ -1242,7 +1279,7 @@ function Core.GetSegMobs(seg, scope)
     -- 默认第一行与导航首步一致。只移动本次列表内的怪，保留过滤和其余排序。
     -- 传入已生成的列表，避免匹配时递归取缓存。
     if not seg.synthetic and #out > 1 and (not preferHuman or seg.mining or out[1].kind ~= "h") then
-        local step = seg.steps and seg.steps[1]
+        local step = Core.ActiveMine(seg) or (seg.steps and seg.steps[1])
         local mob, idx = Core.MatchSegMob(seg, step, out)
         if not mob and not (step and step.npcID) then
             for name in string.gmatch(seg.mob or "", "[^/]+") do
@@ -1428,7 +1465,7 @@ end
 
 function Core.GetMobName(seg)
     if not seg then return nil end
-    local key, _, lineKey = Core.GetSegKey(seg)
+    local key, _, lineKey = Core.MobPickKey(seg)
     local pick = key and IL.DB and IL.DB.mobPick and IL.DB.mobPick[key]
     local hardcore = seg.hardcore or Core.IsHardcore()
     local limited = hardcore or Core.RequiredLevelGap() > 0
@@ -1444,7 +1481,7 @@ end
 
 -- 玩家在路线页点选某种怪;name 为空表示恢复默认
 function Core.SetMobPick(seg, name, mapID, npcID)
-    local key, _, lineKey = Core.GetSegKey(seg)
+    local key, _, lineKey = Core.MobPickKey(seg)
     if not key then return false end
     mapID, npcID = tonumber(mapID), tonumber(npcID)
     if name and name ~= "" and (seg.hardcore or Core.RequiredLevelGap() > 0 or lineKey == "GoldHumanoid")
@@ -1477,9 +1514,9 @@ function Core.SetMobPick(seg, name, mapID, npcID)
 end
 
 -- 取指定怪名的营地坐标(给 Nav 用)
-function Core.GetMobPoint(seg, name)
+function Core.GetMobPoint(seg, name, stepIndex)
     if not seg or not name or name == "" then return nil end
-    local key, db = Core.GetSegKey(seg), IL.DB or {}
+    local key, db = Core.MobPickKey(seg, stepIndex), IL.DB or {}
     local mapID, npcID
     if key and db.mobPick and db.mobPick[key] == name then
         mapID = db.mobPickMap and tonumber(db.mobPickMap[key])
@@ -1540,7 +1577,7 @@ function Core.BuildOptimalPlan(faction, db)
         local key = HardcoreLineKey(faction)
         return Core.GetLineSegs(key), key
     end
-    local special = SpecialLine(db)
+    local special = SpecialLine(db, faction)
     if special then
         return Core.GetLineSegs(special), special
     end

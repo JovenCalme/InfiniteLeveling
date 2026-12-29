@@ -1273,6 +1273,10 @@ SlashCmdList["INFINITELEVELING"] = function(msg)
                     return
                 end
             elseif IL.Core.IsSpecialLine(def.key) then
+                if def.faction ~= "All" and def.faction ~= IL.DB.faction then
+                    print("[纯打怪升级] 当前阵营无法选择" .. def.name)
+                    return
+                end
                 if not IL.Core.SetSpecialLine(def.key) then
                     print("[纯打怪升级] " .. def.name .. "数据未加载")
                     return

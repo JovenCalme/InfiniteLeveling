@@ -632,7 +632,7 @@ end
 local function CurrentMobPick()
     local seg = IL.UI and IL.UI.CurrentSeg and IL.UI.CurrentSeg() or nil
     if not seg then return nil end
-    local key = IL.Core and IL.Core.GetSegKey and IL.Core.GetSegKey(seg) or nil
+    local key = IL.Core.MobPickKey(seg)
     if not key then return nil end
     local pick = IL.DB and IL.DB.mobPick and IL.DB.mobPick[key] or nil
     if pick and pick ~= "" then
